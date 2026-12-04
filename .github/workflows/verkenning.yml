@@ -23,11 +23,12 @@ jobs:
           get fs_fixtures.html "https://www.flashscore.com/darts/world/pdc-world-championship/fixtures/" "$BUA"
           get fs_main.html "https://www.flashscore.com/darts/world/pdc-world-championship/" "$BUA"
           get fs_archive.html "https://www.flashscore.com/darts/world/pdc-world-championship/archive/" "$BUA"
-          get fs_2026_results.html "https://www.flashscore.com/darts/world/pdc-world-championship-2026/results/" "$BUA"
+          get fs_2526_results.html "https://www.flashscore.com/darts/world/pdc-world-championship-2025-2026/results/" "$BUA"
+          get fs_2526_draw.html "https://www.flashscore.com/darts/world/pdc-world-championship-2025-2026/draw/" "$BUA"
       - name: Opslaan
         run: |
           git config user.name "Verkenning"
           git config user.email "actions@users.noreply.github.com"
-          git add uit
+          git add -f uit
           git commit -q -m "Verkenning: opgehaalde pagina's"
           git push -q origin HEAD:verkenning
