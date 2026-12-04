@@ -17,17 +17,25 @@
    - Een voorspelling telt alleen als de servertijd van het schrijven vóór de start van de partij ligt;
      een joker vóór de eerste partij van de ronde; een bonusantwoord vóór de sluittijd van de vraag.
 
-   In Node (tests) werkt alles ook: geef fetch/storage mee via Poule.setEnv(). */
+   Automatische uitslagen: een GitHub Action (tools/uitslagen.js) zet elk kwartier het speelschema, de loting en de
+   uitslagen op de branch 'uitslagen'. load() voegt dat samen met wat de beheerder heeft opgeslagen: wat de beheerder
+   zelf heeft ingevuld gaat altijd voor; wat automatisch is ingevuld heeft auto/autoT en mag door de bron worden verbeterd.
+   De app van de beheerder slaat het samengevoegde resultaat op (zie darts.html), zodat het ook zonder bron blijft staan.
+
+   In Node (tests) werkt alles ook: geef fetch/storage/feed mee via Poule.setEnv(). */
 (function (root) {
   'use strict';
 
   const DEFAULT_DB = 'https://w2-samen-default-rtdb.europe-west1.firebasedatabase.app';
+  const FEED_BASE = 'https://raw.githubusercontent.com/Woetoe/poule-app/uitslagen/';
+  const DEFAULT_FEED = 'wk-darts-2027';
   const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // geen I, O, 0, 1
   const LOWER = 'abcdefghijklmnopqrstuvwxyz234567';
   const CODE_LEN = 8;
 
   const env = {
     fetch: (u, o) => root.fetch(u, o),
+    feed: u => root.fetch(u, { cache: 'no-store' }), // automatische uitslagen (null = uit)
     crypto: root.crypto,
     storage: (() => { try { const s = root.localStorage; s.getItem('x'); return s; } catch (e) { return null; } })(),
     now: () => Date.now()
@@ -244,6 +252,7 @@
     P.admin = k && k.admin || null;
     const recs = await fetchAll(P);
     const M = await build(P, recs);
+    await applyFeed(M);
     if (M.cfg && !P.admin) {
       P.admin = M.cfg.admin;
       remember({ code, admin: M.cfg.admin, name: M.cfg.name, kind: M.cfg.kind });
@@ -264,7 +273,7 @@
     return {
       kind: 'darts', name: 'WK Darts 2026/27', inleg: 10, prizes: [60, 30, 10],
       pts: { win: 2, exact: 3 }, factors: [1, 1, 1.5, 1.5, 2, 2, 3], joker: true,
-      showOthers: 'start', tiebreak: 'exact'
+      showOthers: 'start', tiebreak: 'exact', auto: true, feed: DEFAULT_FEED
     };
   }
   function defaultQuestions(closeAt) {
@@ -453,6 +462,89 @@
     return { rounds, changed: [...changed] };
   }
 
+  // ---------------------------------------------------------------- automatische uitslagen
+  const feedCache = {}; // id → {at, data}
+  /** De uitslagen van de GitHub Action (hooguit één keer per minuut opgehaald). Geen internet of fout: de vorige, of null. */
+  async function getFeed(id) {
+    const c = feedCache[id];
+    if (c && env.now() - c.at < 60000) return c.data;
+    try {
+      if (!env.feed) return null;
+      const r = await env.feed(FEED_BASE + encodeURIComponent(id) + '.json?m=' + Math.floor(env.now() / 60000));
+      if (!r || !r.ok) throw new Error('feed ' + (r && r.status));
+      const data = await r.json();
+      if (!data || !Array.isArray(data.partijen)) throw new Error('feed leeg');
+      feedCache[id] = { at: env.now(), data };
+      return data;
+    } catch (e) {
+      if (c) c.at = env.now(); // niet elke verversing opnieuw proberen
+      return c ? c.data : null;
+    }
+  }
+  const surname = n => {
+    const w = norm(n).split(/\s+/), i = w.findIndex((x, j) => j > 0 && /^(van|de|den|der|von|da|di|du|la|le)$/.test(x));
+    return (i > 0 ? w.slice(i) : w.slice(-1)).join(' ');
+  };
+  /** Zelfde spelers (op achternaam, in welke volgorde ook)? Geeft 'recht', 'om' of null. */
+  function samePair(m, a, b) {
+    const A = surname(m.a), B = surname(m.b), x = surname(a), y = surname(b);
+    return A === x && B === y ? 'recht' : A === y && B === x ? 'om' : null;
+  }
+  const validRes = (res, bo) => Array.isArray(res) && !!parseScore(res[0] + '-' + res[1], bo);
+
+  /**
+   * Voegt de uitslagen-bron samen met de rondes van de beheerder. Wat de beheerder zelf invulde (hand/handT) blijft;
+   * lege velden worden aangevuld; automatisch ingevulde (auto/autoT) worden bijgewerkt als de bron iets anders zegt.
+   * Partijen die er nog niet zijn komen erbij, behalve als de beheerder op die plek al een andere partij heeft.
+   */
+  async function mergeFeed(roundsIn, feed) {
+    const rounds = JSON.parse(JSON.stringify(roundsIn || {}));
+    const changed = new Set();
+    for (const f of (feed && feed.partijen) || []) {
+      const def = ROUNDS[f.n - 1];
+      if (!def || !f.a || !f.b) continue;
+      const rd = rounds[f.n] = rounds[f.n] || { n: f.n, name: def.name, bo: def.bo, matches: [] };
+      rd.matches = rd.matches || [];
+      const id = await matchId(f.n, f.a, f.b);
+      let m = rd.matches.find(x => x.id === id), dir = m ? (norm(m.a) === norm(f.a) ? 'recht' : 'om') : null;
+      if (!m) { m = rd.matches.find(x => samePair(x, f.a, f.b)); dir = m ? samePair(m, f.a, f.b) : null; }
+      const res = validRes(f.res, rd.bo) ? (dir === 'om' ? [f.res[1], f.res[0]] : f.res.slice()) : null;
+      if (!m) {
+        if (f.pos && rd.matches.some(x => x.pos === f.pos)) continue;
+        rd.matches.push({ id, a: f.a, b: f.b, start: f.start || null, res, pos: f.pos || null, nr: f.nr || null, auto: !!res, autoT: !!f.start });
+        changed.add(f.n);
+        continue;
+      }
+      if (res && !m.hand && (!m.res || (m.auto && (m.res[0] !== res[0] || m.res[1] !== res[1])))) {
+        m.res = res; m.auto = true; changed.add(f.n);
+      }
+      if (f.start && !m.handT && (!m.start || (m.autoT && m.start !== f.start))) {
+        m.start = f.start; m.autoT = true; changed.add(f.n);
+      }
+      if (f.pos && !m.pos && !rd.matches.some(x => x.pos === f.pos)) { m.pos = f.pos; changed.add(f.n); }
+      if (f.nr && m.nr !== f.nr) { m.nr = f.nr; changed.add(f.n); }
+    }
+    return { rounds, changed: [...changed] };
+  }
+
+  /** In load(): bron ophalen en samenvoegen. Zet M.feed (status), M.feedChanged (rondes) en M.vrgChanged. */
+  async function applyFeed(M) {
+    M.feed = null; M.feedChanged = []; M.vrgChanged = false;
+    if (!M.cfg || M.cfg.kind !== 'darts' || M.cfg.auto === false) return;
+    const feed = await getFeed(M.cfg.feed || DEFAULT_FEED);
+    if (!feed) return;
+    const r = await mergeFeed(M.rounds, feed);
+    M.rounds = r.rounds; M.feedChanged = r.changed;
+    M.feed = { at: feed.bijgewerkt || null, naam: feed.naam || '', bron: feed.bron || {} };
+    // bonusvraag wereldkampioen vanzelf invullen zodra de finale gespeeld is
+    const fin = (M.rounds[7] && M.rounds[7].matches || []).find(m => m.res);
+    const q = M.questions.find(x => x.id === 'kampioen');
+    if (fin && q && (q.out === '' || q.out == null || (q.auto && q.out !== winnerOf(fin)))) {
+      M.questions = M.questions.map(x => (x === q ? Object.assign({}, x, { out: winnerOf(fin), auto: true }) : x));
+      M.vrgChanged = true;
+    }
+  }
+
   /** Epoch → 'JJJJ-MM-DDTUU:MM' in NL-tijd (voor een datetime-local-veld). */
   function amsLocal(t) {
     if (!t) return '';
@@ -473,7 +565,7 @@
   }
 
   const api = {
-    DEFAULT_DB, ROUNDS, setEnv: e => Object.assign(env, e), cleanCode, derive, me, loginCode, useLoginCode,
+    DEFAULT_DB, FEED_BASE, DEFAULT_FEED, ROUNDS, getFeed, mergeFeed, applyFeed, samePair, setEnv: e => Object.assign(env, e), cleanCode, derive, me, loginCode, useLoginCode,
     myPoules, remember, forget, known, put, del, fetchAll, build, load, create, join, defaultCfg, defaultQuestions,
     amsToEpoch, fmtTime, matchPoints, jokerOf, bonusPoints, standings, roundStart, factorOf, matchId, parseScore,
     scoreOptions, norm, numv, textMatch, samePub, pubOf, advance, winnerOf, amsLocal, fromAmsLocal

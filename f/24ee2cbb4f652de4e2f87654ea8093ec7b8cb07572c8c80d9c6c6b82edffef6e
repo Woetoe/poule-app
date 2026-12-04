@@ -185,7 +185,9 @@ function cfgForm(c, withName) {
   <div class="card sect"><h3>Spelregels</h3><div class="form">
     <div><label for="fShow">Voorspellingen van anderen zien</label><select id="fShow"><option value="start"${c.showOthers !== 'always' ? ' selected' : ''}>Pas als de partij begint</option><option value="always"${c.showOthers === 'always' ? ' selected' : ''}>Altijd</option></select></div>
     <div><label for="fTie">Bij gelijke stand</label><select id="fTie"><option value="exact"${c.tiebreak !== 'share' ? ' selected' : ''}>Meeste exacte setstanden wint</option><option value="share"${c.tiebreak === 'share' ? ' selected' : ''}>Prijzengeld delen</option></select></div>
-  </div></div>`;
+  </div>
+  <label class="chk sect" for="fAuto"><input type="checkbox" id="fAuto"${c.auto !== false ? ' checked' : ''}> Loting, speeltijden en uitslagen vanzelf ophalen</label>
+  <p class="note" style="margin:0">Elk kwartier van Wikipedia (Flashscore als reserve). Voorspellen kan tot de start van de sessie. Wat de beheerder zelf invult gaat altijd voor.</p></div>`;
 }
 function readCfg(base) {
   const n = (id, d) => { const v = parseFloat($(id).value); return Number.isFinite(v) ? v : d; };
@@ -198,6 +200,7 @@ function readCfg(base) {
   c.joker = $('fJoker').checked;
   c.showOthers = $('fShow').value;
   c.tiebreak = $('fTie').value;
+  c.auto = $('fAuto').checked;
   return c;
 }
 const prizeOk = c => c.prizes.reduce((a, b) => a + b, 0) === 100;
@@ -270,6 +273,7 @@ async function refresh(quiet) {
     const r = await Poule.load(P.code);
     P = r.P; M = r.M;
     render();
+    if (isAdmin() && (M.feedChanged.length || M.vrgChanged)) autoSave();
   } catch (e) { if (!quiet) fail(e); }
   finally {
     busy = false;
@@ -317,7 +321,7 @@ function lastName(n) { const w = String(n).split(' '), i = w.findIndex((x, j) =>
 function vPredict() {
   const rs = rounds().filter(r => (r.matches || []).length);
   if (!rs.length) {
-    $('main').innerHTML = `<h2>Partijen</h2><div class="empty">Nog geen partijen. ${isAdmin() ? 'Zet ze erin bij <a href="#beheer">Beheer</a> zodra de loting bekend is.' : 'De beheerder zet ze erin zodra de loting bekend is.'}</div>`;
+    $('main').innerHTML = `<h2>Partijen</h2><div class="empty">Nog geen partijen. ${isAdmin() ? 'Zet ze erin bij <a href="#beheer">Beheer</a> zodra de loting bekend is.' : (M.cfg.auto !== false ? 'Ze komen vanzelf binnen zodra het speelschema bekend is.' : 'De beheerder zet ze erin zodra de loting bekend is.')}</div>`;
     return;
   }
   const c = M.cfg, T = now();
@@ -333,7 +337,7 @@ function vPredict() {
   }).join('') + '<p class="note sect">Tijden in Nederlandse tijd. Een voorspelling telt als hij vóór de start van de partij is opgeslagen.</p>';
 }
 const when = t => (t ? Poule.fmtTime(t) : 'tijd volgt');
-const byStart = (a, b) => (a.start || Infinity) - (b.start || Infinity) || (a.pos || 0) - (b.pos || 0);
+const byStart = (a, b) => (a.start || Infinity) - (b.start || Infinity) || (a.nr || 999) - (b.nr || 999) || (a.pos || 0) - (b.pos || 0);
 function matchCard(rd, m, T, joker, jOpen) {
   const pred = (M.preds[ME.pid] || {})[m.id], started = !!m.res || (!!m.start && T >= m.start), c = M.cfg;
   const p = pred && pred.t < m.start ? pred.s : (pred && !started ? pred.s : null);
@@ -419,8 +423,9 @@ function vAdmin() {
     <div class="card sect"><h3>Aanmeldingen</h3>${M.requests.length ? `<div class="list">${M.requests.map(r => `<div class="it"><span>${esc(r.name)}<small>wil meedoen</small></span><span class="btns"><button class="ok" data-acc="${r.pid}">Toelaten</button><button data-rej="${r.pid}">Weigeren</button></span></div>`).join('')}</div>` : '<p class="note">Geen nieuwe aanmeldingen.</p>'}
       <h3 class="sect">Deelnemers (${Object.keys(c.members).length})</h3><div class="list">${Object.entries(c.members).map(([pid, m]) => `<div class="it"><span>${esc(m.name)}${pid === c.admin.pid ? '<small>beheerder</small>' : ''}</span>${pid === c.admin.pid ? '' : `<span class="btns"><button data-del="${pid}">Verwijderen</button></span>`}</div>`).join('')}</div></div>
   </div><div>
-    <div class="card"><h3>Partijen en bonusvragen importeren</h3>
-      <p class="note" style="margin-top:0">Gebruik het Excel-template: tabblad "Partijen" (ronde, datum, tijd in NL-tijd, spelers, eventueel uitslag) en/of "Vragen". Zet ronde 1 in de volgorde van de loting: daarna schuiven de winnaars vanzelf door. Opnieuw uploaden werkt partijen bij; voorspellingen blijven staan.</p>
+    <div class="card"><h3>Automatische uitslagen</h3>${autoStatus()}</div>
+    <div class="card sect"><h3>Partijen en bonusvragen importeren</h3>
+      <p class="note" style="margin-top:0">Alleen nodig als je iets wilt toevoegen of als het automatisch ophalen uit staat. Gebruik het Excel-template: tabblad "Partijen" (ronde, datum, tijd in NL-tijd, spelers, eventueel uitslag) en/of "Vragen". Zet ronde 1 in de volgorde van de loting: daarna schuiven de winnaars vanzelf door. Opnieuw uploaden werkt partijen bij; voorspellingen blijven staan.</p>
       <div class="drop"><label for="file">Kies Excel-bestand</label><input type="file" id="file" accept=".xlsx,.xls"></div><div class="report" id="report"></div></div>
     <div class="card sect"><h3>Partij toevoegen</h3><div class="form">
       <div><label for="aR">Ronde</label><select id="aR">${Poule.ROUNDS.map(r => `<option value="${r.n}">${r.name}</option>`).join('')}</select></div>
@@ -430,9 +435,9 @@ function vAdmin() {
       <div class="wide"><label for="aB">Speler 2</label><input type="text" id="aB" maxlength="40"></div>
     </div><div class="btns"><button class="primary" id="aGo">Toevoegen</button></div></div>
   </div></div>
-  <div class="sect"><h2>Uitslagen</h2><p class="lead">Kies de setstand zodra een partij klaar is; de stand rekent meteen mee en de winnaar schuift vanzelf door naar de volgende ronde. Tijden zijn in NL-tijd.</p>
+  <div class="sect"><h2>Uitslagen</h2><p class="lead">${M.cfg.auto !== false ? 'Uitslagen komen vanzelf binnen (gemarkeerd met <i>auto</i>). Wat je hier zelf kiest gaat altijd voor en wordt niet meer overschreven.' : 'Kies de setstand zodra een partij klaar is.'} De stand rekent meteen mee en de winnaar schuift vanzelf door naar de volgende ronde. Tijden zijn in NL-tijd.</p>
     ${rs.filter(r => (r.matches || []).length).map(rd => `<div class="card" style="margin-bottom:12px"><h3>${esc(rd.name)} <span class="note">best of ${rd.bo}</span></h3>
-      ${rd.matches.slice().sort(byStart).map(m => `<div class="res"><span>${esc(m.a)} – ${esc(m.b)}<input type="datetime-local" data-time="${m.id}" data-r="${rd.n}" value="${Poule.amsLocal(m.start)}" aria-label="Starttijd (NL)" style="margin-top:4px;min-height:40px"></span>
+      ${rd.matches.slice().sort(byStart).map(m => `<div class="res"><span>${esc(m.a)} – ${esc(m.b)}${m.auto && m.res ? ' <small>auto</small>' : ''}<input type="datetime-local" data-time="${m.id}" data-r="${rd.n}" value="${Poule.amsLocal(m.start)}" aria-label="Starttijd (NL)" style="margin-top:4px;min-height:40px"></span>
         <select data-res="${m.id}" data-r="${rd.n}" aria-label="Uitslag"><option value="">Nog geen uitslag</option>${Poule.scoreOptions(rd.bo).map(x => `<option value="${x.join('-')}"${m.res && m.res[0] === x[0] && m.res[1] === x[1] ? ' selected' : ''}>${x.join('-')}</option>`).join('')}</select>
         <button data-rm="${m.id}" data-r="${rd.n}" aria-label="Partij verwijderen">✕</button></div>`).join('')}</div>`).join('') || '<div class="empty">Nog geen partijen.</div>'}
   </div>
@@ -461,6 +466,7 @@ function vAdmin() {
   $('main').querySelectorAll('[data-res]').forEach(s => s.addEventListener('change', () => act(async () => {
     const rd = JSON.parse(JSON.stringify(M.rounds[s.dataset.r])), m = rd.matches.find(x => x.id === s.dataset.res);
     m.res = s.value ? s.value.split('-').map(Number) : null;
+    m.hand = true; delete m.auto; // zelf ingevuld: de automatische bron komt hier niet meer aan
     if (m.res && !m.start) m.start = Date.now(); // zonder tijd: voorspellingen sluiten nu
     const nx = await saveRounds(Object.assign({}, M.rounds, { [rd.n]: rd }), [rd.n]);
     toast(m.res ? (nx ? 'Uitslag opgeslagen · volgende ronde bijgewerkt' : 'Uitslag opgeslagen') : 'Uitslag gewist');
@@ -469,7 +475,7 @@ function vAdmin() {
     const t = Poule.fromAmsLocal(i.value);
     if (!t) { toast('Vul datum en tijd in.'); return; }
     const rd = JSON.parse(JSON.stringify(M.rounds[i.dataset.r])), m = rd.matches.find(x => x.id === i.dataset.time);
-    m.start = t;
+    m.start = t; m.handT = true; delete m.autoT;
     await Poule.put(P, 'rnd/' + rd.n, rd); toast('Tijd opgeslagen: ' + Poule.fmtTime(t));
   })));
   $('main').querySelectorAll('[data-rm]').forEach(b => b.addEventListener('click', () => {
@@ -477,7 +483,7 @@ function vAdmin() {
     act(async () => { const rd = JSON.parse(JSON.stringify(M.rounds[b.dataset.r])); rd.matches = rd.matches.filter(x => x.id !== b.dataset.rm); await Poule.put(P, 'rnd/' + rd.n, rd); toast('Partij verwijderd'); });
   }));
   $('main').querySelectorAll('[data-out]').forEach(i => i.addEventListener('change', () => act(async () => {
-    const list = M.questions.map(q => (q.id === i.dataset.out ? Object.assign({}, q, { out: String(i.value).trim() }) : q));
+    const list = M.questions.map(q => (q.id === i.dataset.out ? Object.assign({}, q, { out: String(i.value).trim(), auto: false }) : q));
     await Poule.put(P, 'vrg/main', { list }); toast('Uitkomst opgeslagen');
   })));
   $('sGo').addEventListener('click', () => {
@@ -511,6 +517,27 @@ async function saveRounds(all, changedNs) {
   const todo = new Set([...changedNs.map(String), ...adv.changed.map(String)]);
   for (const n of todo) await Poule.put(P, 'rnd/' + n, adv.rounds[n]);
   return adv.changed.length;
+}
+
+/** Status van het automatisch ophalen, voor de beheerder. */
+function autoStatus() {
+  if (M.cfg.auto === false) return '<p class="note" style="margin-top:0">Staat uit. Zet het aan bij Instellingen (Spelregels).</p>';
+  if (!M.feed) return '<p class="note" style="margin-top:0">Staat aan, maar de uitslagen zijn nu niet bereikbaar. Geen internet? Het probeert het vanzelf opnieuw.</p>';
+  const ps = Object.values(M.rounds).reduce((a, rd) => a + (rd.matches || []).length, 0);
+  const klaar = Object.values(M.rounds).reduce((a, rd) => a + (rd.matches || []).filter(m => m.res).length, 0);
+  return `<p class="note" style="margin-top:0">Staat aan · ${ps} partijen, ${klaar} uitslagen${M.feed.at ? ' · laatst veranderd ' + Poule.fmtTime(M.feed.at) : ''}.</p>
+    <p class="note">Bron: <a href="${esc(M.feed.bron.wikipedia || 'https://en.wikipedia.org')}" target="_blank" rel="noopener">Wikipedia</a>, met Flashscore als reserve. Elk kwartier bijgewerkt; een uitslag telt pas als twee bronnen het eens zijn of hij een kwartier blijft staan. Te traag? Vul hem hieronder zelf in.</p>`;
+}
+
+/** Wat automatisch binnenkwam ook echt opslaan (alleen de beheerder kan dat), hooguit eens per 2 minuten. */
+let lastAuto = 0;
+function autoSave() {
+  if (Date.now() - lastAuto < 120000) return;
+  lastAuto = Date.now();
+  act(async () => {
+    if (M.feedChanged.length) await saveRounds(M.rounds, M.feedChanged);
+    if (M.vrgChanged) await Poule.put(P, 'vrg/main', { list: M.questions });
+  });
 }
 
 async function addMatches(list) {
