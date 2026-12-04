@@ -1,0 +1,5 @@
+#REDIRECT [[2027 PDC World Darts Championship]]
+
+{{Redirect category shell|
+{{R from move}}
+}}
