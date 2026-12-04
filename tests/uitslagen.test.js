@@ -1,0 +1,92 @@
+// Test van tools/uitslagen.js (uitslagen van Wikipedia en Flashscore lezen) met nagemaakte pagina's.
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const U = require('../tools/uitslagen.js');
+
+const T = Object.assign({}, U.TOERNOOI, { jaar: 2026 });
+// Zoals op Wikipedia: speelschema (twee schrijfwijzen) en loting (bracket, ook met txt= en twee velden op één regel).
+const WIKI = `
+==Schedule==
+Intro.
+{{hidden begin|expanded=no|title=Friday, 11 December 2026}}
+{| class="wikitable"
+! colspan="10" | Evening session (19:00 GMT)
+|-
+| '''01''' || rowspan="2" | 1 || '''[[Luke Littler]]''' 101.54 || {{dart score|3|0}} || [[Christian Kist]] 95.25 || {{dart score|3|2}} || x
+|-
+| '''02''' || [[Joe Cullen (darts player)|Joe Cullen]] 99.10 || 1–3 || '''Tommy Morris''' 90.00 || x
+|}
+{{hidden end}}
+{{hidden begin|expanded=yes|title=Sunday, 3 January}}
+{| class="wikitable"
+|+ '''Evening session (20:00 [[Greenwich Mean Time|GMT]])'''
+|- style=text-align:center;
+| 127 || F || style="text-align:center;" | [[Luke Littler]] ||  || style="text-align:center;" | [[Dawid Herberg]] ||  || 
+|}
+{{hidden end}}
+
+==Draw==
+===First quarter===
+====Section 1====
+{{#invoke:bracket|16TeamBracket
+| RD1-seed01 = 1
+| RD1-team01 = {{PDCFlag|Luke Littler|avg=}}
+| RD1-score01= 3
+| RD1-team02 = {{#invoke:DartsRankings|PDCFlag|Christian Kist|avg=95.25}}
+| RD1-score02= 0
+|RD1-team03 = {{flagicon|IRL}} [[Joe Cullen (darts player)|Joe Cullen]]| RD1-score03=
+| RD1-team04 = {{PDCFlag|txt=Tommy Morris|flag=ENG|avg=}}
+| RD1-score04=
+}}
+==References==
+`;
+
+test('Wikipedia: speelschema lezen', () => {
+  const s = U.leesSchema(WIKI, 2026);
+  assert.strictEqual(s.length, 3);
+  assert.deepStrictEqual(s.map(x => [x.nr, x.n, x.a, x.b, x.res]), [
+    [1, 1, 'Luke Littler', 'Christian Kist', [3, 0]],
+    [2, 1, 'Joe Cullen', 'Tommy Morris', [1, 3]],
+    [127, 7, 'Luke Littler', 'Dawid Herberg', null]
+  ]);
+  assert.strictEqual(s[0].start, Date.UTC(2026, 11, 11, 19, 0));
+  assert.strictEqual(s[2].start, Date.UTC(2027, 0, 3, 20, 0), 'januari = volgend jaar');
+  assert.strictEqual(s[0].avgA, 101.54);
+});
+
+test('Wikipedia: loting lezen', () => {
+  const l = U.leesLoting(WIKI);
+  assert.strictEqual(l.plek.get('1|christian kist|luke littler'), 1);
+  assert.strictEqual(l.plek.get('1|jo cullen|tommy morris'), 2);
+  assert.deepStrictEqual(l.uitslag, [{ n: 1, a: 'Luke Littler', b: 'Christian Kist', res: [3, 0] }]);
+});
+
+test('samenvoegen: twee bronnen eens = meteen, één bron = na de volgende keer', () => {
+  const r1 = U.bouw(T, WIKI, '', null);
+  const p = n => r1.partijen.find(x => x.nr === n);
+  assert.deepStrictEqual([p(1).res, p(1).pos], [[3, 0], 1], 'schema + loting eens');
+  assert.deepStrictEqual([p(2).res, p(2).pos], [null, 2], 'alleen schema: nog niet');
+  assert.strictEqual(Object.keys(r1.kand).length, 1);
+  const r2 = U.bouw(T, WIKI, '', r1);
+  assert.deepStrictEqual(r2.partijen.find(x => x.nr === 2).res, [1, 3], 'stond er al: nu wel');
+  // foute bewerking: bronnen oneens → vertrouwde uitslag blijft
+  const fout = U.bouw(T, WIKI.replace('{{dart score|3|0}}', '{{dart score|3|1}}'), '', r2);
+  assert.deepStrictEqual(fout.partijen.find(x => x.nr === 1).res, [3, 0]);
+  // vetgedrukte winnaar past niet bij de stand: niet vertrouwen
+  const s = U.leesSchema(WIKI.replace("'''Tommy Morris'''", "Tommy Morris").replace('[[Joe Cullen (darts player)|Joe Cullen]]', "'''[[Joe Cullen]]'''"), 2026);
+  assert.strictEqual(s[1].res, null);
+});
+
+test('Flashscore als reserve, ook met andere schrijfwijze', () => {
+  const rec = (id, a, b, ga, gb, st) => `~AA÷${id}¬AD÷1797016500¬AB÷${st}¬WU÷${a}¬WV÷${b}¬AG÷${ga}¬AH÷${gb}¬`;
+  const html = `<script>cjs.initialFeeds['results'] = { data: \`SA÷14¬~ZA÷WORLD: PDC World Championship¬${rec('x1', 'morris-tommy', 'cullen-joe', 3, 1, 3)}${rec('x2', 'kist-christian', 'littler-luke', 0, 3, 3)}${rec('x3', 'littler-luke', 'herberg-david', 1, 1, 2)}~A1÷x¬\`, };</script>`;
+  const fs = U.leesFlashscore(html);
+  assert.strictEqual(fs.length, 2, 'alleen afgelopen partijen');
+  assert.strictEqual(U.zelfdePartij({ a: 'scuut-connor', b: 'whitlock-simon' }, 'Connor Scutt', 'Simon Whitlock'), 'recht');
+  assert.strictEqual(U.zelfdePartij({ a: 'van-veen-gian', b: 'anderson-gary' }, 'Michael van Gerwen', 'Gary Anderson'), null);
+  // schema zonder uitslag voor partij 2, Flashscore heeft hem (omgekeerd): met het schema samen meteen goed
+  const r = U.bouw(T, WIKI, html, null);
+  assert.deepStrictEqual(r.partijen.find(x => x.nr === 2).res, [1, 3]);
+  assert.strictEqual(r.bron.flashscore, 2);
+});

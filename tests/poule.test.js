@@ -22,7 +22,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 test.before(async () => {
   db = await start();
-  Poule.setEnv({ fetch: (u, o) => fetch(u, o), crypto: globalThis.crypto, now: () => Date.now() });
+  Poule.setEnv({ fetch: (u, o) => fetch(u, o), crypto: globalThis.crypto, now: () => Date.now(), feed: null });
 });
 test.after(() => db.stop());
 
@@ -223,4 +223,68 @@ test('cache van handtekeningen laat geen aangepast bericht door', async () => {
   M = await Poule.build(P, recs.map(r => (r === echt ? nep : r)));
   assert.ok(!M.preds[me], 'aangepaste voorspelling geweigerd');
   assert.ok(M.rejected >= 1);
+});
+
+test('automatische uitslagen: aanvullen, beheerder gaat voor, bron mag eigen invulling verbeteren', async () => {
+  const t0 = Date.UTC(2026, 11, 11, 19, 0);
+  const feed = r1 => ({ naam: 'WK', bijgewerkt: 1, partijen: [
+    { n: 1, nr: 1, pos: 1, a: 'Luke Littler', b: 'Christian Kist', start: t0, res: r1 },
+    { n: 1, nr: 2, pos: 2, a: 'Joe Cullen', b: 'Tommy Morris', start: t0, res: [1, 3] }
+  ] });
+  // leeg → alles erbij
+  let r = await Poule.mergeFeed({}, feed([3, 0]));
+  let ms = r.rounds[1].matches;
+  assert.strictEqual(ms.length, 2);
+  assert.deepStrictEqual([ms[0].res, ms[0].auto, ms[0].start, ms[0].pos], [[3, 0], true, t0, 1]);
+  assert.deepStrictEqual(r.changed, [1]);
+  // nog een keer: niets veranderd
+  assert.deepStrictEqual((await Poule.mergeFeed(r.rounds, feed([3, 0]))).changed, []);
+  // bron verbetert een automatische uitslag
+  r = await Poule.mergeFeed(r.rounds, feed([3, 1]));
+  assert.deepStrictEqual(r.rounds[1].matches[0].res, [3, 1]);
+  // beheerder vult zelf in (met andere schrijfwijze en omgekeerde volgorde): bron komt er niet meer aan
+  const eigen = { 1: { n: 1, name: 'Ronde 1', bo: 5, matches: [
+    { id: 'mzelf', a: 'Kist', b: 'Littler', start: t0 + 3600000, res: [2, 3], pos: 1, hand: true, handT: true }
+  ] } };
+  r = await Poule.mergeFeed(eigen, feed([3, 0]));
+  ms = r.rounds[1].matches;
+  assert.strictEqual(ms.length, 2, 'Littler-Kist niet dubbel');
+  assert.deepStrictEqual([ms[0].res, ms[0].start], [[2, 3], t0 + 3600000]);
+  // beheerder heeft nog niets ingevuld: uitslag wordt omgedraaid naar zijn volgorde
+  eigen[1].matches[0] = { id: 'mzelf', a: 'Kist', b: 'Littler', start: null, res: null, pos: null };
+  ms = (await Poule.mergeFeed(eigen, feed([3, 1]))).rounds[1].matches;
+  assert.deepStrictEqual([ms[0].res, ms[0].start, ms[0].pos], [[1, 3], t0, 1]);
+  // ongeldige setstand uit de bron telt niet
+  ms = (await Poule.mergeFeed({}, feed([4, 0]))).rounds[1].matches;
+  assert.strictEqual(ms[0].res, null);
+});
+
+test('automatische uitslagen via load: punten en wereldkampioen', async () => {
+  as('wouter');
+  const code = await Poule.create({ name: 'Auto' }, 'Wouter');
+  const t0 = Date.now() + 3600000;
+  let { P, M } = await Poule.load(code);
+  const me = (await Poule.me()).pid;
+  const mid = await Poule.matchId(1, 'Luke Littler', 'Christian Kist');
+  await Poule.put(P, 'vsp/' + me + '-' + mid, { s: [3, 0] }); // vóór de start
+  const data = { naam: 'WK', bijgewerkt: 5, partijen: [
+    { n: 1, nr: 1, pos: 1, a: 'Luke Littler', b: 'Christian Kist', start: t0, res: [3, 0] },
+    { n: 7, nr: 127, pos: 1, a: 'Luke Littler', b: 'Gian van Veen', start: t0, res: [7, 1] }
+  ] };
+  Poule.setEnv({ feed: async () => ({ ok: true, json: async () => data }) });
+  try {
+    ({ P, M } = await Poule.load(code));
+    assert.ok(M.feed);
+    assert.deepStrictEqual(M.feedChanged.sort(), [1, 7]);
+    assert.strictEqual(Poule.standings(M).rows[0].t, 5, 'winnaar + exacte stand');
+    assert.strictEqual(M.questions.find(q => q.id === 'kampioen').out, 'Luke Littler');
+    assert.ok(M.vrgChanged);
+    // automatisch uit: niets van de bron
+    await Poule.put(P, 'cfg/main', Object.assign({}, M.cfg, { auto: false }));
+    ({ M } = await Poule.load(code));
+    assert.strictEqual(Object.keys(M.rounds).length, 0);
+    assert.strictEqual(M.feed, null);
+  } finally {
+    Poule.setEnv({ feed: null });
+  }
 });

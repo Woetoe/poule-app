@@ -1,0 +1,60 @@
+name: Uitslagen ophalen
+
+# Elk kwartier tijdens het WK (december en januari, 12:00–01:00 NL-tijd): speelschema, loting en uitslagen
+# van Wikipedia (Flashscore als reserve) naar de branch 'uitslagen'. De app leest die vanzelf.
+# Buiten de toernooiperiode stopt het script meteen. Met de hand starten kan via Actions › Uitslagen ophalen › Run workflow.
+on:
+  schedule:
+    - cron: '7,22,37,52 11-23 * 12,1 *'
+    - cron: '7,22,37,52 0 * 12,1 *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['tools/uitslagen.js', '.github/workflows/uitslagen.yml']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: uitslagen
+  cancel-in-progress: false
+
+jobs:
+  ophalen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Vorige uitkomst
+        run: |
+          mkdir -p uit
+          if git fetch -q --depth 1 origin uitslagen 2>/dev/null; then
+            git show FETCH_HEAD:wk-darts-2027.json > vorige.json 2>/dev/null || rm -f vorige.json
+          fi
+          [ -f vorige.json ] && cp vorige.json uit/wk-darts-2027.json || true
+
+      - name: Ophalen
+        run: node tools/uitslagen.js uit/wk-darts-2027.json vorige.json
+
+      - name: Klaarzetten op branch uitslagen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -f uit/wk-darts-2027.json ] || cmp -s uit/wk-darts-2027.json vorige.json; then
+            echo "Niets nieuws."; exit 0
+          fi
+          cd uit
+          printf '# Uitslagen poule-app\n\nAutomatisch gemaakt door .github/workflows/uitslagen.yml (bron: Wikipedia, Flashscore). Niet met de hand aanpassen.\n' > README.md
+          git init -q -b uitslagen
+          git config user.name "Poule uitslagen"
+          git config user.email "actions@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Uitslagen $(date -u +%Y-%m-%dT%H:%MZ)"
+          # één commit, steeds vervangen: geen eindeloze geschiedenis van kwartier-updates
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" uitslagen
+          echo "Bijgewerkt."
