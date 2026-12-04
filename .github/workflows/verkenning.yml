@@ -1,0 +1,33 @@
+name: Verkenning bronnen (tijdelijk)
+on:
+  push:
+    branches: [verkenning]
+permissions:
+  contents: write
+jobs:
+  kijk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ophalen
+        run: |
+          mkdir -p uit
+          UA="PouleApp/0.1 (https://github.com/Woetoe/poule-app)"
+          BUA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
+          get() { code=$(curl -sL -m 30 -A "$3" -o "uit/$1" -w "%{http_code}" "$2"); echo "$1 $code $(wc -c < uit/$1)" | tee -a uit/status.txt; }
+          get wiki2026.txt "https://en.wikipedia.org/w/index.php?title=2026_PDC_World_Darts_Championship&action=raw" "$UA"
+          get wiki2027.txt "https://en.wikipedia.org/w/index.php?title=2027_PDC_World_Darts_Championship&action=raw" "$UA"
+          get wiki2027draft.txt "https://en.wikipedia.org/w/index.php?title=Draft:2027_PDC_World_Darts_Championship&action=raw" "$UA"
+          get wiki2026.html "https://en.wikipedia.org/api/rest_v1/page/html/2026_PDC_World_Darts_Championship" "$UA"
+          get fs_results.html "https://www.flashscore.com/darts/world/pdc-world-championship/results/" "$BUA"
+          get fs_fixtures.html "https://www.flashscore.com/darts/world/pdc-world-championship/fixtures/" "$BUA"
+          get fs_main.html "https://www.flashscore.com/darts/world/pdc-world-championship/" "$BUA"
+          get fs_archive.html "https://www.flashscore.com/darts/world/pdc-world-championship/archive/" "$BUA"
+          get fs_2026_results.html "https://www.flashscore.com/darts/world/pdc-world-championship-2026/results/" "$BUA"
+      - name: Opslaan
+        run: |
+          git config user.name "Verkenning"
+          git config user.email "actions@users.noreply.github.com"
+          git add uit
+          git commit -q -m "Verkenning: opgehaalde pagina's"
+          git push -q origin HEAD:verkenning
