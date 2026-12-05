@@ -23,6 +23,7 @@ a.card::before{content:"";position:absolute;left:0;right:0;top:0;height:6px;back
 a.card:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #ff6b00;outline-offset:3px}
 a.card b{display:block;font:900 30px/1.05 "Big Shoulders Display",Barlow,sans-serif}
 a.card span{color:#bdb5a5;font-size:15px}
+a.card .wait{display:table;margin-top:10px;background:#d01f2e;color:#fff;border-radius:10px;padding:2px 10px;font-weight:700;font-size:14px}
 a.card .go{position:absolute;right:18px;bottom:14px;font-weight:700;color:#f3ede0}
 .box{background:#1c1c1c;border:1px solid #333;border-radius:16px;padding:16px;margin-bottom:12px}
 .row{display:flex;gap:8px}
@@ -89,8 +90,19 @@ summary{cursor:pointer;color:#cfc6b4;font-weight:600;min-height:44px;display:fle
     $('mine').innerHTML = list.length
       ? '<h2 style="margin-top:4px">Mijn poules</h2>' + list.map(p => `<a class="card" href="darts.html?p=${p.code}"><b>${esc(p.name || 'Poule')}</b><span>code ${p.code}</span><span class="go">Openen ›</span></a>`).join('')
       : '<div class="box"><b>Nog geen poule</b><p class="note" style="margin-bottom:0">Kreeg je een code of link van een vriend? Vul hem hieronder in. Of maak zelf een poule en nodig je vrienden uit.</p></div>';
+    // poules waar ik beheerder van ben: laten zien als er iemand wacht op toelating
+    Poule.me().then(ik => list.filter(p => p.admin && p.admin.pid === ik.pid).forEach(async p => {
+      try {
+        const { M } = await Poule.load(p.code);
+        const n = M.requests.length;
+        const card = $('mine').querySelector(`a[href="darts.html?p=${p.code}"]`);
+        if (!card || !n) return;
+        card.querySelector('.go').insertAdjacentHTML('beforebegin', `<span class="wait">${n === 1 ? '1 aanmelding wacht' : n + ' aanmeldingen wachten'}</span>`);
+      } catch (e) { /* geen internet: dan niet */ }
+    })).catch(() => {});
   }
   showMine();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) showMine(); });
 
   const join = () => {
     const c = Poule.cleanCode($('code').value);

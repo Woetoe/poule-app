@@ -38,6 +38,8 @@ nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid
 nav .wrap{display:flex;gap:2px;overflow-x:auto}
 nav a{flex:none;padding:14px 9px 12px;color:var(--mute);text-decoration:none;font-weight:600;border-bottom:3px solid transparent;min-height:48px;position:relative}
 nav a[aria-current=page]{color:var(--ink);border-color:var(--red)}
+.card.ask{border:2px solid var(--red);margin-bottom:18px}
+.card.ask h3{margin-top:0}
 nav a .dot{display:inline-block;min-width:18px;height:18px;border-radius:9px;background:var(--red);color:#fff;font-size:12px;line-height:18px;text-align:center;margin-left:4px;padding:0 4px}
 a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--red);outline-offset:2px}
 main{padding-top:22px;padding-bottom:72px}
@@ -314,6 +316,26 @@ function render() {
     return `<a href="#${k}"${k === t ? ' aria-current="page"' : ''}>${l}${dot}</a>`;
   }).join('');
   ({ voorspel: vPredict, stand: vStand, bonus: vBonus, beheer: vAdmin, ik: vMe })[t](st);
+  if (isAdmin() && M.requests.length && t !== 'beheer') {
+    const n = M.requests.length;
+    $('main').insertAdjacentHTML('afterbegin', `<div class="card ask" role="status"><h3>${n === 1 ? 'Iemand wil meedoen' : n + ' mensen willen meedoen'}</h3>${reqList()}</div>`);
+    bindRequests();
+  }
+  document.title = (isAdmin() && M.requests.length ? '(' + M.requests.length + ') ' : '') + (M.cfg.name || 'Poule');
+}
+
+/* --- aanmeldingen: de beheerder ziet ze bovenaan elk tabblad, met de knoppen erbij */
+function reqList() {
+  return `<div class="list">${M.requests.map(r => `<div class="it"><span>${esc(r.name)}<small>wil meedoen</small></span><span class="btns"><button class="ok" data-acc="${r.pid}">Toelaten</button><button data-rej="${r.pid}">Weigeren</button></span></div>`).join('')}</div>`;
+}
+function bindRequests() {
+  $('main').querySelectorAll('[data-acc]').forEach(b => b.addEventListener('click', () => act(async () => {
+    const r = M.requests.find(x => x.pid === b.dataset.acc);
+    if (!r) return;
+    const cfg = Object.assign({}, M.cfg, { members: Object.assign({}, M.cfg.members, { [r.pid]: { name: r.name, pub: r.pub } }) });
+    await Poule.put(P, 'cfg/main', cfg); toast(r.name + ' doet mee');
+  })));
+  $('main').querySelectorAll('[data-rej]').forEach(b => b.addEventListener('click', () => act(async () => { await Poule.del(P, 'spe/' + b.dataset.rej); toast('Aanmelding geweigerd'); })));
 }
 
 /* --- voorspellen */
@@ -420,7 +442,7 @@ function vAdmin() {
     <div class="card"><h3>Vrienden uitnodigen</h3><p class="note" style="margin-top:0">Code</p><p class="code" style="margin:0 0 8px">${P.code}</p>
       <p class="note" style="word-break:break-all">${esc(link)}</p>
       <div class="btns"><a href="${esc(wa)}" target="_blank" rel="noopener"><button class="ok">Delen via WhatsApp</button></a><button id="cp">Link kopiëren</button></div></div>
-    <div class="card sect"><h3>Aanmeldingen</h3>${M.requests.length ? `<div class="list">${M.requests.map(r => `<div class="it"><span>${esc(r.name)}<small>wil meedoen</small></span><span class="btns"><button class="ok" data-acc="${r.pid}">Toelaten</button><button data-rej="${r.pid}">Weigeren</button></span></div>`).join('')}</div>` : '<p class="note">Geen nieuwe aanmeldingen.</p>'}
+    <div class="card sect"><h3>Aanmeldingen</h3>${M.requests.length ? reqList() : '<p class="note">Geen nieuwe aanmeldingen.</p>'}
       <h3 class="sect">Deelnemers (${Object.keys(c.members).length})</h3><div class="list">${Object.entries(c.members).map(([pid, m]) => `<div class="it"><span>${esc(m.name)}${pid === c.admin.pid ? '<small>beheerder</small>' : ''}</span>${pid === c.admin.pid ? '' : `<span class="btns"><button data-del="${pid}">Verwijderen</button></span>`}</div>`).join('')}</div></div>
   </div><div>
     <div class="card"><h3>Automatische uitslagen</h3>${autoStatus()}</div>
@@ -447,12 +469,7 @@ function vAdmin() {
   <div class="sect"><h2>Instellingen</h2>${cfgForm(c, false)}<div class="btns"><button class="primary" id="sGo">Instellingen opslaan</button></div></div>`;
 
   $('cp').addEventListener('click', async () => { try { await navigator.clipboard.writeText(link); toast('Link gekopieerd'); } catch (e) { toast('Kopiëren lukte niet; houd de link ingedrukt.'); } });
-  $('main').querySelectorAll('[data-acc]').forEach(b => b.addEventListener('click', () => act(async () => {
-    const r = M.requests.find(x => x.pid === b.dataset.acc);
-    const cfg = Object.assign({}, M.cfg, { members: Object.assign({}, M.cfg.members, { [r.pid]: { name: r.name, pub: r.pub } }) });
-    await Poule.put(P, 'cfg/main', cfg); toast(r.name + ' doet mee');
-  })));
-  $('main').querySelectorAll('[data-rej]').forEach(b => b.addEventListener('click', () => act(async () => { await Poule.del(P, 'spe/' + b.dataset.rej); toast('Aanmelding geweigerd'); })));
+  bindRequests();
   $('main').querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', () => {
     if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Zeker?'; return; }
     act(async () => { const mem = Object.assign({}, M.cfg.members); delete mem[b.dataset.del]; await Poule.put(P, 'cfg/main', Object.assign({}, M.cfg, { members: mem })); await Poule.del(P, 'spe/' + b.dataset.del).catch(() => {}); toast('Verwijderd'); });
