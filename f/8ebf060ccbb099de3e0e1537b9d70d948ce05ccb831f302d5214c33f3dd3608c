@@ -355,12 +355,31 @@
   }
   const norm = s => String(s == null ? '' : s).trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
   const numv = x => parseFloat(String(x == null ? '' : x).replace(',', '.'));
+  /** Aantal tikfouten tussen twee woorden (Levenshtein). */
+  function typos(a, b) {
+    const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+    for (let j = 1; j <= b.length; j++) d[0][j] = j;
+    for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    return d[a.length][b.length];
+  }
+  /**
+   * Klopt een tekstantwoord? Achternaam is genoeg ("littler" voor "Luke Littler", ook andersom),
+   * en kleine spelfouten tellen niet ("Litler", "Humpfries"): 1 fout bij korte namen, 2 bij namen vanaf 7 letters.
+   */
   function textMatch(a, out) {
-    const A = norm(a), O = norm(out);
+    const A = norm(a).replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim();
+    const O = norm(out).replace(/[^a-z0-9 ]/g, '').replace(/\s+/g, ' ').trim();
     if (!A || !O) return false;
     if (A === O) return true;
-    // achternaam is genoeg: "littler" telt voor "Luke Littler", ook andersom
-    return A.length > 2 && (O.endsWith(' ' + A) || A.endsWith(' ' + O));
+    const tails = s => { const w = s.split(' '); return w.map((_, i) => w.slice(i).join(' ')); }; // "luke littler" → ["luke littler", "littler"]
+    const close = (x, y) => {
+      if (x === y) return true;
+      const n = Math.min(x.length, y.length);
+      if (n < 4) return false;
+      return typos(x, y) <= (n >= 7 ? 2 : 1);
+    };
+    return tails(O).some(t => close(A, t)) || tails(A).some(t => close(t, O));
   }
   function bonusPoints(M, q, pid) {
     if (q.out === '' || q.out == null) return null;
