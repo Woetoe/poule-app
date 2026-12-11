@@ -288,3 +288,9 @@ test('automatische uitslagen via load: punten en wereldkampioen', async () => {
     Poule.setEnv({ feed: null });
   }
 });
+
+test('bonusantwoord: achternaam is genoeg en kleine spelfouten tellen niet', () => {
+  const t = Poule.textMatch;
+  for (const [a, o] of [['Humpfries', 'Luke Humphries'], ['Litler', 'Luke Littler'], ['van Gerwen', 'Michael van Gerwen'], ['Andersen', 'Gary Anderson'], ['LITTLER', 'Luke Littler']]) assert.ok(t(a, o), a);
+  for (const [a, o] of [['Luke', 'Luke Littler'], ['Humphries', 'Luke Littler'], ['Clemens', 'Jonny Clayton'], ['Wad', 'James Wade'], ['', 'Luke Littler']]) assert.ok(!t(a, o), a);
+});
