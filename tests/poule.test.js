@@ -22,7 +22,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 test.before(async () => {
   db = await start();
-  Poule.setEnv({ fetch: (u, o) => fetch(u, o), crypto: globalThis.crypto, now: () => Date.now(), feed: null });
+  Poule.setEnv({ fetch: (u, o) => fetch(u, o), crypto: globalThis.crypto, now: () => Date.now(), feed: null, wiki: null });
 });
 test.after(() => db.stop());
 
@@ -52,6 +52,8 @@ test('hele poule: maken, meedoen, voorspellen, punten, valsspelen', async () => 
   assert.strictEqual(Object.keys(M.cfg.members).length, 1);
   assert.strictEqual(M.questions.length, 2);
   const wouter = (await Poule.me()).pid;
+  // bonusvragen in deze test nog een dag open (standaard sluiten ze bij de start van het echte WK, en die is voorbij)
+  await Poule.put(P, 'vrg/main', { list: M.questions.map(q => Object.assign({}, q, { close: Date.now() + 86400000 })) });
 
   // Bart doet mee
   as('bart');
@@ -293,4 +295,48 @@ test('bonusantwoord: achternaam is genoeg en kleine spelfouten tellen niet', () 
   const t = Poule.textMatch;
   for (const [a, o] of [['Humpfries', 'Luke Humphries'], ['Litler', 'Luke Littler'], ['van Gerwen', 'Michael van Gerwen'], ['Andersen', 'Gary Anderson'], ['LITTLER', 'Luke Littler']]) assert.ok(t(a, o), a);
   for (const [a, o] of [['Luke', 'Luke Littler'], ['Humphries', 'Luke Littler'], ['Clemens', 'Jonny Clayton'], ['Wad', 'James Wade'], ['', 'Luke Littler']]) assert.ok(!t(a, o), a);
+});
+
+test('app leest Wikipedia zelf: uitslag erbij als schema en loting het eens zijn', async () => {
+  as('wouter');
+  const code = await Poule.create({ name: 'Wiki' }, 'Wouter');
+  const WT = `==Schedule==
+{{hidden begin|title=Friday, 11 December 2026}}
+{|
+! Evening session (19:00 GMT)
+|-
+| 01 || rowspan="2" | 1 || '''[[Luke Littler]]''' || {{dart score|3|0}} || [[Christian Kist]]
+|-
+| 02 || [[Joe Cullen]] || 1–3 || '''Tommy Morris'''
+|}
+{{hidden end}}
+==Draw==
+{{#invoke:bracket|16TeamBracket
+| RD1-team01 = {{PDCFlag|Luke Littler}}
+| RD1-score01= 3
+| RD1-team02 = {{PDCFlag|Christian Kist}}
+| RD1-score02= 0
+| RD1-team03 = {{PDCFlag|Joe Cullen}}
+| RD1-team04 = {{PDCFlag|Tommy Morris}}
+}}
+==Notes==
+`;
+  const t0 = Date.UTC(2026, 11, 11, 19, 0);
+  const feed = { naam: 'WK', bijgewerkt: 1, partijen: [
+    { n: 1, nr: 1, pos: 1, a: 'Luke Littler', b: 'Christian Kist', start: t0, res: null },
+    { n: 1, nr: 2, pos: 2, a: 'Joe Cullen', b: 'Tommy Morris', start: t0, res: null }
+  ] };
+  Poule.setEnv({
+    feed: async () => ({ ok: true, json: async () => feed }),
+    wiki: async u => { assert.match(u, /origin=\*/); return { ok: true, json: async () => ({ parse: { wikitext: WT } }) }; }
+  });
+  try {
+    const { M } = await Poule.load(code);
+    const ms = M.rounds[1].matches;
+    assert.deepStrictEqual(ms.find(m => m.a === 'Luke Littler').res, [3, 0], 'schema + loting eens: meteen');
+    assert.strictEqual(ms.find(m => m.a === 'Joe Cullen').res, null, 'alleen schema: wachten op de GitHub-bron');
+    assert.ok(M.feed.wiki);
+  } finally {
+    Poule.setEnv({ feed: null, wiki: null });
+  }
 });

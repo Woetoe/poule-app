@@ -17,12 +17,12 @@ permissions:
 
 concurrency:
   group: uitslagen
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   ophalen:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
 
@@ -30,31 +30,33 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Vorige uitkomst
-        run: |
-          mkdir -p uit
-          if git fetch -q --depth 1 origin uitslagen 2>/dev/null; then
-            git show FETCH_HEAD:wk-darts-2027.json > vorige.json 2>/dev/null || rm -f vorige.json
-          fi
-          [ -f vorige.json ] && cp vorige.json uit/wk-darts-2027.json || true
-
-      - name: Ophalen
-        run: node tools/uitslagen.js uit/wk-darts-2027.json vorige.json
-
-      - name: Klaarzetten op branch uitslagen
+      # GitHub start geplande runs soms uren te laat. Daarom blijft elke run zelf bijna 6 uur doorgaan en kijkt
+      # hij elke 10 minuten; een nieuwe run (planning of push) vervangt de lopende.
+      - name: Ophalen en klaarzetten (elke 10 minuten, bijna 6 uur lang)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ ! -f uit/wk-darts-2027.json ] || cmp -s uit/wk-darts-2027.json vorige.json; then
-            echo "Niets nieuws."; exit 0
-          fi
-          cd uit
-          printf '# Uitslagen poule-app\n\nAutomatisch gemaakt door .github/workflows/uitslagen.yml (bron: Wikipedia, Flashscore). Niet met de hand aanpassen.\n' > README.md
-          git init -q -b uitslagen
-          git config user.name "Poule uitslagen"
-          git config user.email "actions@users.noreply.github.com"
-          git add -A
-          git commit -q -m "Uitslagen $(date -u +%Y-%m-%dT%H:%MZ)"
-          # één commit, steeds vervangen: geen eindeloze geschiedenis van kwartier-updates
-          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" uitslagen
-          echo "Bijgewerkt."
+          for ronde in $(seq 1 34); do
+            rm -rf uit vorige.json; mkdir -p uit
+            if git fetch -q --depth 1 origin uitslagen 2>/dev/null; then
+              git show FETCH_HEAD:wk-darts-2027.json > vorige.json 2>/dev/null || rm -f vorige.json
+            fi
+            [ -f vorige.json ] && cp vorige.json uit/wk-darts-2027.json || true
+            rc=0; node tools/uitslagen.js uit/wk-darts-2027.json vorige.json || rc=$?
+            if [ "$rc" -eq 3 ]; then echo "Buiten de toernooiperiode."; break; fi
+            if [ "$rc" -eq 0 ]; then
+              if [ -f uit/wk-darts-2027.json ] && ! cmp -s uit/wk-darts-2027.json vorige.json; then
+                ( cd uit
+                  printf '# Uitslagen poule-app\n\nAutomatisch gemaakt door .github/workflows/uitslagen.yml (bron: Wikipedia, Flashscore). Niet met de hand aanpassen.\n' > README.md
+                  git init -q -b uitslagen
+                  git config user.name "Poule uitslagen"
+                  git config user.email "actions@users.noreply.github.com"
+                  git add -A
+                  git commit -q -m "Uitslagen $(date -u +%Y-%m-%dT%H:%MZ)"
+                  git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" uitslagen ) && echo "Bijgewerkt."
+              fi
+            else
+              echo "::warning::Ophalen mislukt (ronde $ronde), straks opnieuw."
+            fi
+            [ "$ronde" -lt 34 ] && sleep 600
+          done
