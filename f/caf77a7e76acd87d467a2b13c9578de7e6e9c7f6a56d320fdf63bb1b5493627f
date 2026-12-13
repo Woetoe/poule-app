@@ -29,6 +29,9 @@
   const DEFAULT_DB = 'https://w2-samen-default-rtdb.europe-west1.firebasedatabase.app';
   const FEED_BASE = 'https://raw.githubusercontent.com/Woetoe/poule-app/uitslagen/';
   const DEFAULT_FEED = 'wk-darts-2027';
+  // Per toernooi: de Wikipedia-pagina die de app ook zelf leest (en het jaar waarin het toernooi begint).
+  const WIKI = { 'wk-darts-2027': { title: '2027 PDC World Darts Championship', jaar: 2026 } };
+  const WL = root.WikiLees || (typeof require === 'function' ? (() => { try { return require('./wikilees.js'); } catch (e) { return null; } })() : null);
   const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // geen I, O, 0, 1
   const LOWER = 'abcdefghijklmnopqrstuvwxyz234567';
   const CODE_LEN = 8;
@@ -36,6 +39,7 @@
   const env = {
     fetch: (u, o) => root.fetch(u, o),
     feed: u => root.fetch(u, { cache: 'no-store' }), // automatische uitslagen (null = uit)
+    wiki: u => root.fetch(u),                        // Wikipedia rechtstreeks (null = uit)
     crypto: root.crypto,
     storage: (() => { try { const s = root.localStorage; s.getItem('x'); return s; } catch (e) { return null; } })(),
     now: () => Date.now()
@@ -500,6 +504,49 @@
       return c ? c.data : null;
     }
   }
+  const wikiCache = {};
+  /**
+   * De app leest Wikipedia ook zelf, zodat uitslagen er meteen zijn en niet hoeven te wachten op GitHub
+   * (dat de geplande runs soms uren te laat start). Alleen uitslagen waarvoor het speelschema en de loting
+   * het eens zijn tellen; de rest komt via de GitHub Action (die ook Flashscore en de kwartier-controle heeft).
+   */
+  async function getWiki(id) {
+    const w = WIKI[id];
+    if (!w || !WL || !env.wiki) return null;
+    const c = wikiCache[id];
+    if (c && env.now() - c.at < 60000) return c.data;
+    try {
+      const url = 'https://en.wikipedia.org/w/api.php?action=parse&prop=wikitext&format=json&formatversion=2&origin=*&page=' + encodeURIComponent(w.title);
+      const r = await env.wiki(url);
+      if (!r || !r.ok) throw new Error('wiki ' + (r && r.status));
+      const j = await r.json();
+      const wt = j && j.parse && j.parse.wikitext;
+      if (!wt) throw new Error('wiki leeg');
+      const data = WL.samenvoegen(WL.leesSchema(wt, w.jaar), WL.leesLoting(wt), [], null).partijen;
+      wikiCache[id] = { at: env.now(), data };
+      return data;
+    } catch (e) {
+      if (c) c.at = env.now();
+      return c ? c.data : null;
+    }
+  }
+  /** Bron (GitHub) en Wikipedia samen: wat de bron niet heeft, vult Wikipedia aan. */
+  function combine(feed, wiki) {
+    if (!wiki || !wiki.length) return feed;
+    const key = p => p.n + '|' + [norm(p.a), norm(p.b)].sort().join('|');
+    const out = feed ? JSON.parse(JSON.stringify(feed)) : { partijen: [], bijgewerkt: null, bron: {} };
+    const have = {};
+    out.partijen.forEach(p => { have[key(p)] = p; });
+    for (const w of wiki) {
+      const f = have[key(w)];
+      if (!f) { out.partijen.push(w); continue; }
+      if (!f.res && w.res) f.res = norm(f.a) === norm(w.a) ? w.res : [w.res[1], w.res[0]];
+      if (!f.pos && w.pos) f.pos = w.pos;
+    }
+    out.wiki = true;
+    return out;
+  }
+
   const surname = n => {
     const w = norm(n).split(/\s+/), i = w.findIndex((x, j) => j > 0 && /^(van|de|den|der|von|da|di|du|la|le)$/.test(x));
     return (i > 0 ? w.slice(i) : w.slice(-1)).join(' ');
@@ -550,11 +597,13 @@
   async function applyFeed(M) {
     M.feed = null; M.feedChanged = []; M.vrgChanged = false;
     if (!M.cfg || M.cfg.kind !== 'darts' || M.cfg.auto === false) return;
-    const feed = await getFeed(M.cfg.feed || DEFAULT_FEED);
+    const id = M.cfg.feed || DEFAULT_FEED;
+    const [bron, wiki] = await Promise.all([getFeed(id), getWiki(id)]);
+    const feed = combine(bron, wiki);
     if (!feed) return;
     const r = await mergeFeed(M.rounds, feed);
     M.rounds = r.rounds; M.feedChanged = r.changed;
-    M.feed = { at: feed.bijgewerkt || null, naam: feed.naam || '', bron: feed.bron || {} };
+    M.feed = { at: feed.bijgewerkt || null, naam: feed.naam || '', bron: feed.bron || {}, wiki: !!feed.wiki };
     // bonusvraag wereldkampioen vanzelf invullen zodra de finale gespeeld is
     const fin = (M.rounds[7] && M.rounds[7].matches || []).find(m => m.res);
     const q = M.questions.find(x => x.id === 'kampioen');
@@ -584,7 +633,7 @@
   }
 
   const api = {
-    DEFAULT_DB, FEED_BASE, DEFAULT_FEED, ROUNDS, getFeed, mergeFeed, applyFeed, samePair, setEnv: e => Object.assign(env, e), cleanCode, derive, me, loginCode, useLoginCode,
+    DEFAULT_DB, FEED_BASE, DEFAULT_FEED, ROUNDS, getFeed, getWiki, combine, mergeFeed, applyFeed, samePair, setEnv: e => Object.assign(env, e), cleanCode, derive, me, loginCode, useLoginCode,
     myPoules, remember, forget, known, put, del, fetchAll, build, load, create, join, defaultCfg, defaultQuestions,
     amsToEpoch, fmtTime, matchPoints, jokerOf, bonusPoints, standings, roundStart, factorOf, matchId, parseScore,
     scoreOptions, norm, numv, textMatch, samePub, pubOf, advance, winnerOf, amsLocal, fromAmsLocal
