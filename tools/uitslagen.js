@@ -13,6 +13,8 @@
    - dezelfde uitslag stond er de vorige keer ook al (dus minstens een kwartier zo).
    Zo telt een foute of half-ingevulde bewerking op Wikipedia niet meteen mee.
 
+   (Een push die dit bestand verandert start meteen een extra run.)
+
    Gebruik:
      node tools/uitslagen.js <uit.json> [vorige.json]      ophalen en wegschrijven
      node tools/uitslagen.js --test <wiki.txt> [fs.html]   alleen lezen uit bestanden en tonen
