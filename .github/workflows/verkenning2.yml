@@ -1,0 +1,16 @@
+name: Verkenning 2 (tijdelijk)
+on:
+  push:
+    branches: [verkenning2]
+permissions:
+  contents: write
+jobs:
+  kijk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          mkdir -p uit
+          curl -sL -m 30 -A "PouleApp/1.0 (https://github.com/Woetoe/poule-app)" -o uit/wiki.txt "https://en.wikipedia.org/w/index.php?title=2027_PDC_World_Darts_Championship&action=raw"
+          git config user.name "Verkenning"; git config user.email "actions@users.noreply.github.com"
+          git add -f uit; git commit -q -m "Verkenning: pagina"; git push -q origin HEAD:verkenning2
