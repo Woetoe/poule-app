@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['tools/uitslagen.js', '.github/workflows/uitslagen.yml']
+    paths: ['tools/uitslagen.js', 'web/wikilees.js', '.github/workflows/uitslagen.yml']
 
 permissions:
   contents: write
