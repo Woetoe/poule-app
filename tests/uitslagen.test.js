@@ -90,3 +90,58 @@ test('Flashscore als reserve, ook met andere schrijfwijze', () => {
   assert.deepStrictEqual(r.partijen.find(x => x.nr === 2).res, [1, 3]);
   assert.strictEqual(r.bron.flashscore, 2);
 });
+
+test('latere ronde: bekende paren uit de loting komen er alvast bij, met de eerste sessie van die ronde', () => {
+  const wt = `==Schedule==
+{{hidden begin|title=Friday, 11 December 2026}}
+{|
+|+ '''Evening session (19:00 GMT)'''
+|-
+| 01 || rowspan="4" | 1 || '''[[Luke Littler]]''' || {{dart score|3|0}} || [[Christian Kist]]
+|-
+| 02 || [[Adam Sevada]] || {{dart score|3|2}} || [[Maik Kuivenhoven]]
+|-
+| 03 || '''[[Joe Cullen]]''' || {{dart score|3|1}} || [[Tommy Morris]]
+|-
+| 04 || [[Scott Williams]] || {{dart score|3|0}} || [[Jeffrey de Zwaan]]
+|}
+{{hidden end}}
+{{hidden begin|title=Sunday, 20 December}}
+{|
+|+ '''Afternoon session (12:30 GMT)'''
+|-
+| '''65''' || rowspan="2" | 2 || style="text-align:center;" |  ||  || style="text-align:center;" |  ||
+|-
+| '''66''' || style="text-align:center;" |  ||  || style="text-align:center;" |  ||
+|}
+{{hidden end}}
+==Draw==
+{{#invoke:bracket|16TeamBracket
+| RD1-team01 = {{PDCFlag|Luke Littler}}
+| RD1-score01= 3
+| RD1-team02 = {{PDCFlag|Christian Kist}}
+| RD1-score02= 0
+| RD1-team03 = {{PDCFlag|Maik Kuivenhoven}}
+| RD1-score03= 2
+| RD1-team04 = {{PDCFlag|Adam Sevada}}
+| RD1-score04= 3
+| RD1-team05 = {{PDCFlag|Joe Cullen}}
+| RD1-score05= 3
+| RD1-team06 = {{PDCFlag|Tommy Morris}}
+| RD1-score06= 1
+| RD1-team07 = {{PDCFlag|Scott Williams}}
+| RD1-score07= 3
+| RD1-team08 = {{PDCFlag|Jeffrey de Zwaan}}
+| RD1-score08= 0
+| RD2-team01 = {{PDCFlag|Luke Littler}}
+| RD2-team02 = {{PDCFlag|Adam Sevada}}
+}}
+==Notes==
+`;
+  const r = U.samenvoegen(U.leesSchema(wt, 2026), U.leesLoting(wt), [], null);
+  const r2 = r.partijen.filter(p => p.n === 2).sort((x, y) => x.pos - y.pos);
+  assert.deepStrictEqual(r2.map(p => [p.pos, p.a, p.b, p.start]), [
+    [1, 'Luke Littler', 'Adam Sevada', Date.UTC(2026, 11, 20, 12, 30)], // uit de loting
+    [2, 'Joe Cullen', 'Scott Williams', Date.UTC(2026, 11, 20, 12, 30)]  // uit de winnaars
+  ]);
+});
