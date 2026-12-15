@@ -56,6 +56,7 @@
     if (!sect) return [];
     const out = [];
     let dag = null, tijd = null, ronde = null;
+    const rondeStart = {}; // ronde → eerste sessie (ook als de namen er nog niet staan)
     for (const raw of sect[1].split('\n')) {
       const line = raw.trim();
       const d = /title\s*=\s*(?:[A-Za-z]+,\s*)?(\d{1,2})\s+([A-Za-z]+)(?:\s+(\d{4}))?/.exec(line);
@@ -77,6 +78,8 @@
         i = 2;
       }
       if (!ronde || !dag || !tijd) continue;
+      const t0 = Date.UTC(dag.y, dag.mo, dag.d, tijd.h, tijd.mi);
+      if (!rondeStart[ronde] || t0 < rondeStart[ronde]) rondeStart[ronde] = t0;
       const A = speler(cells[i]), B = speler(cells[i + 2]);
       if (!A || !B) continue;
       let res = stand(cells[i + 1]);
@@ -90,6 +93,7 @@
         avgA: avg(cells[i]), avgB: avg(cells[i + 2])
       });
     }
+    out.rondeStart = rondeStart;
     return out;
   }
 
@@ -126,8 +130,8 @@
    */
   function leesLoting(wt) {
     const sect = /==\s*Draw\s*==([\s\S]*?)(?:\n==[^=]|$)/.exec(wt);
-    const plek = new Map(), uitslag = [];
-    if (!sect) return { plek, uitslag };
+    const plek = new Map(), uitslag = [], paren = [];
+    if (!sect) return { plek, uitslag, paren };
     const blokken = sect[1].split(/\{\{\s*#invoke:\s*bracket\s*\|/i).slice(1);
     let sectie = 0;
     for (const blok of blokken) {
@@ -153,13 +157,14 @@
           if (!a || !b) continue;
           const pos = grootte === 16 ? sectie * perRonde + j : j;
           plek.set(n + '|' + paar(a, b), pos);
+          paren.push({ n, pos, a, b });
           const sa = scores[rd + '-' + (2 * j - 1)], sb = scores[rd + '-' + (2 * j)];
           if (Number.isFinite(sa) && Number.isFinite(sb) && geldig([sa, sb], n)) uitslag.push({ n, a, b, res: [sa, sb] });
         }
       }
       if (grootte === 16) sectie++;
     }
-    return { plek, uitslag };
+    return { plek, uitslag, paren };
   }
 
   // ------------------------------------------------------------------ Flashscore (reserve)
@@ -219,7 +224,13 @@
     const partijen = [];
     const winnaarOp = {}; // ronde → plek → winnaar (genormaliseerd)
 
-    const rij = schema.slice().sort((x, y) => x.n - y.n || x.nr - y.nr);
+    // Latere rondes staan pas met namen in het speelschema als de PDC de volgorde bekendmaakt.
+    // Paren die al vaststaan (loting/bracket) komen er alvast bij, met als start de eerste sessie van die ronde.
+    const rondeStart = schema.rondeStart || {};
+    const inSchema = new Set(schema.map(x => x.n + '|' + paar(x.a, x.b)));
+    const extra = (loting.paren || []).filter(x => x.n > 1 && rondeStart[x.n] && !inSchema.has(x.n + '|' + paar(x.a, x.b)))
+      .map(x => ({ nr: 1000 + x.n * 100 + x.pos, n: x.n, a: x.a, b: x.b, res: null, start: rondeStart[x.n] }));
+    const rij = schema.concat(extra).sort((x, y) => x.n - y.n || x.nr - y.nr);
     for (const s of rij) {
       const sleutel = s.n + '|' + paar(s.a, s.b);
       const richt = (a, res) => (norm(a) === norm(s.a) ? res : [res[1], res[0]]);
@@ -256,6 +267,22 @@
       }
       if (res && pos) (winnaarOp[s.n] = winnaarOp[s.n] || {})[pos] = norm(res[0] > res[1] ? s.a : s.b);
       partijen.push({ n: s.n, nr: s.nr, pos, a: s.a, b: s.b, start: s.start, res });
+    }
+    // Nog niet in schema of bracket, maar beide winnaars bekend: die partij staat ook al vast.
+    for (let n = 1; n < 7; n++) {
+      const w = winnaarOp[n] || {}, volgende = n + 1;
+      if (!rondeStart[volgende]) continue;
+      const bezet = new Set(partijen.filter(p => p.n === volgende && p.pos).map(p => p.pos));
+      const naam = {};
+      partijen.filter(p => p.n === n && p.res).forEach(p => { naam[norm(p.res[0] > p.res[1] ? p.a : p.b)] = p.res[0] > p.res[1] ? p.a : p.b; });
+      for (const q of Object.keys(w).map(Number).filter(q => q % 2 === 1)) {
+        const pos = (q + 1) / 2;
+        if (bezet.has(pos) || !w[q + 1]) continue;
+        const a = naam[w[q]], b = naam[w[q + 1]];
+        if (!a || !b) continue;
+        partijen.push({ n: volgende, nr: 1000 + volgende * 100 + pos, pos, a, b, start: rondeStart[volgende], res: null });
+        bezet.add(pos);
+      }
     }
     return { partijen, kand };
   }
