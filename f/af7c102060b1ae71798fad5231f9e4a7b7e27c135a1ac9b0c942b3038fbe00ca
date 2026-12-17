@@ -412,7 +412,9 @@
       }
       for (const q of M.questions) b += bonusPoints(M, q, pid) || 0;
       w = Math.round(w * 100) / 100;
-      return { pid, name: cfg.members[pid].name, w, b, t: Math.round((w + b) * 100) / 100, exact, wins };
+      // punten die de beheerder iemand heeft gegeven (bijv. bij laat instappen); voor iedereen zichtbaar in de stand
+      const x = Math.round((Number(cfg.members[pid].extra) || 0) * 100) / 100;
+      return { pid, name: cfg.members[pid].name, w, b, x, t: Math.round((w + b + x) * 100) / 100, exact, wins };
     });
     rows.sort((a, b) => b.t - a.t || (cfg.tiebreak === 'exact' ? b.exact - a.exact : 0) || a.name.localeCompare(b.name));
     // plaatsen: gelijke stand (ook na tiebreak) = gedeelde plaats

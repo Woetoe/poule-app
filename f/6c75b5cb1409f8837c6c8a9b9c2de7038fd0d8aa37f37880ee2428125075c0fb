@@ -101,6 +101,8 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .list .it{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
 .list .it small{display:block;color:var(--mute);font-size:13px}
 .list .it .btns{margin:0}
+.list .it .xp{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--mute);margin-right:6px}
+.list .it .xp input{width:74px;padding:6px 8px}
 .code{font:900 clamp(34px,9vw,52px)/1 "Big Shoulders Display",sans-serif;letter-spacing:.08em}
 .warn{color:var(--redink);font-weight:600}
 .okm{color:var(--good);font-weight:600}
@@ -396,8 +398,8 @@ function matchCard(rd, m, T, joker, jOpen) {
 function vStand(st) {
   const c = M.cfg, max = Math.max(...st.rows.map(r => r.t), 1);
   const nb = M.questions.reduce((s, q) => s + (q.max || 0), 0);
-  $('main').innerHTML = `<div class="cols"><div><h2>Stand</h2><p class="lead">P = partijen, B = bonusvragen. ${c.tiebreak === 'exact' ? 'Bij gelijke punten wint wie de meeste exacte setstanden heeft.' : 'Bij gelijke punten wordt het prijzengeld gedeeld.'}</p>
-    ${st.rows.map(r => `<div class="rowl${r.pid === ME.pid ? ' me' : ''}"><span class="pos">${r.pos}</span><div><span class="nm">${esc(r.name)}${r.pid === ME.pid ? ' (jij)' : ''}</span><small>P ${nl(r.w)} · B ${r.b} · ${r.exact}× exact</small><div class="bar" style="width:${r.t / max * 100}%"></div></div><span class="val">${nl(r.t)}${r.prize ? `<small><br>${eur(r.prize)}</small>` : ''}</span></div>`).join('')}
+  $('main').innerHTML = `<div class="cols"><div><h2>Stand</h2><p class="lead">P = partijen, B = bonusvragen${st.rows.some(r => r.x) ? ', gekregen = punten van de beheerder (bijv. bij later instappen)' : ''}. ${c.tiebreak === 'exact' ? 'Bij gelijke punten wint wie de meeste exacte setstanden heeft.' : 'Bij gelijke punten wordt het prijzengeld gedeeld.'}</p>
+    ${st.rows.map(r => `<div class="rowl${r.pid === ME.pid ? ' me' : ''}"><span class="pos">${r.pos}</span><div><span class="nm">${esc(r.name)}${r.pid === ME.pid ? ' (jij)' : ''}</span><small>P ${nl(r.w)} · B ${r.b}${r.x ? ` · <b>${r.x > 0 ? '+' : ''}${nl(r.x)} gekregen</b>` : ''} · ${r.exact}× exact</small><div class="bar" style="width:${r.t / max * 100}%"></div></div><span class="val">${nl(r.t)}${r.prize ? `<small><br>${eur(r.prize)}</small>` : ''}</span></div>`).join('')}
     </div><div><div class="card"><h3>Prijzenpot</h3><p class="note" style="margin-top:0">${st.rows.length} deelnemers × ${eur(c.inleg)} = ${eur(st.pot)}</p>
     <table><tbody>${c.prizes.map((p, i) => `<tr><td>${i + 1}e plaats</td><td class="r">${p}%</td><td class="r">${eur(st.pot * p / 100)}</td></tr>`).join('')}</tbody></table></div>
     <div class="card" style="margin-top:12px"><h3>Puntentelling</h3><table><tbody>
@@ -444,7 +446,9 @@ function vAdmin() {
       <p class="note" style="word-break:break-all">${esc(link)}</p>
       <div class="btns"><a href="${esc(wa)}" target="_blank" rel="noopener"><button class="ok">Delen via WhatsApp</button></a><button id="cp">Link kopiëren</button></div></div>
     <div class="card sect"><h3>Aanmeldingen</h3>${M.requests.length ? reqList() : '<p class="note">Geen nieuwe aanmeldingen.</p>'}
-      <h3 class="sect">Deelnemers (${Object.keys(c.members).length})</h3><div class="list">${Object.entries(c.members).map(([pid, m]) => `<div class="it"><span>${esc(m.name)}${pid === c.admin.pid ? '<small>beheerder</small>' : ''}</span>${pid === c.admin.pid ? '' : `<span class="btns"><button data-del="${pid}">Verwijderen</button></span>`}</div>`).join('')}</div></div>
+      <h3 class="sect">Deelnemers (${Object.keys(c.members).length})</h3>
+      <p class="note">Punten erbij: bijvoorbeeld voor iemand die later instapt. Iedereen ziet in de stand hoeveel punten iemand zo heeft gekregen.</p>
+      <div class="list">${Object.entries(c.members).map(([pid, m]) => `<div class="it"><span>${esc(m.name)}${pid === c.admin.pid ? '<small>beheerder</small>' : ''}</span><span class="btns"><label class="xp">Punten erbij <input type="number" inputmode="decimal" step="any" data-extra="${pid}" value="${Number(m.extra) || ''}" placeholder="0" aria-label="Punten erbij voor ${esc(m.name)}"></label>${pid === c.admin.pid ? '' : `<button data-del="${pid}">Verwijderen</button>`}</span></div>`).join('')}</div></div>
   </div><div>
     <div class="card"><h3>Automatische uitslagen</h3>${autoStatus()}</div>
     <div class="card sect"><h3>Partijen en bonusvragen importeren</h3>
@@ -475,6 +479,16 @@ function vAdmin() {
     if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Zeker?'; return; }
     act(async () => { const mem = Object.assign({}, M.cfg.members); delete mem[b.dataset.del]; await Poule.put(P, 'cfg/main', Object.assign({}, M.cfg, { members: mem })); await Poule.del(P, 'spe/' + b.dataset.del).catch(() => {}); toast('Verwijderd'); });
   }));
+  $('main').querySelectorAll('[data-extra]').forEach(i => i.addEventListener('change', () => act(async () => {
+    const pid = i.dataset.extra, v = String(i.value).trim().replace(',', '.');
+    const n = v === '' ? 0 : Number(v);
+    if (!isFinite(n)) { toast('Vul een getal in'); return; }
+    const mem = Object.assign({}, M.cfg.members), cur = Object.assign({}, mem[pid]);
+    if (n) cur.extra = Math.round(n * 100) / 100; else delete cur.extra;
+    mem[pid] = cur;
+    await Poule.put(P, 'cfg/main', Object.assign({}, M.cfg, { members: mem }));
+    toast(n ? cur.name + ' krijgt ' + nl(cur.extra) + ' punten erbij' : 'Punten erbij weggehaald bij ' + cur.name);
+  })));
   $('aGo').addEventListener('click', () => {
     const n = +$('aR').value, a = $('aA').value.trim(), b = $('aB').value.trim(), d = $('aD').value, t = $('aT').value;
     if (!a || !b || !d || !t) { toast('Vul beide spelers, datum en tijd in.'); return; }
