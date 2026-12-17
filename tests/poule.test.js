@@ -340,3 +340,16 @@ test('app leest Wikipedia zelf: uitslag erbij als schema en loting het eens zijn
     Poule.setEnv({ feed: null, wiki: null });
   }
 });
+
+test('punten erbij van de beheerder tellen mee in de stand', async () => {
+  as('wouter');
+  const code = await Poule.create({ name: 'Extra' }, 'Wouter');
+  let { P, M } = await Poule.load(code);
+  const me = (await Poule.me()).pid;
+  const mem = Object.assign({}, M.cfg.members);
+  mem[me] = Object.assign({}, mem[me], { extra: 88 });
+  await Poule.put(P, 'cfg/main', Object.assign({}, M.cfg, { members: mem }));
+  ({ M } = await Poule.load(code));
+  const r = Poule.standings(M).rows[0];
+  assert.deepStrictEqual([r.x, r.t], [88, 88]);
+});
