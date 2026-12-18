@@ -353,3 +353,17 @@ test('punten erbij van de beheerder tellen mee in de stand', async () => {
   const r = Poule.standings(M).rows[0];
   assert.deepStrictEqual([r.x, r.t], [88, 88]);
 });
+
+test('dubbele partij door andere schrijfwijze (O\u2019Connor) wordt opgeruimd, voorspellingen blijven', async () => {
+  const t0 = Date.UTC(2026, 11, 18, 19, 0);
+  const idOud = await Poule.matchId(1, "William O'Connor", 'Lihao Wen');
+  assert.strictEqual(await Poule.matchId(1, 'William O\u2019Connor', 'Lihao Wen'), idOud, 'zelfde id');
+  const rounds = { 1: { n: 1, name: 'Ronde 1', bo: 5, matches: [
+    { id: idOud, a: "William O'Connor", b: 'Lihao Wen', start: t0, res: null, pos: 12 },
+    { id: 'mdubbel', a: 'William O\u2019Connor', b: 'Lihao Wen', start: t0, res: [3, 1], pos: null, auto: true, autoT: true }
+  ] } };
+  const r = await Poule.mergeFeed(rounds, { partijen: [{ n: 1, pos: 12, a: 'William O\u2019Connor', b: 'Lihao Wen', start: t0, res: [3, 1] }] });
+  assert.strictEqual(r.rounds[1].matches.length, 1);
+  assert.deepStrictEqual([r.rounds[1].matches[0].id, r.rounds[1].matches[0].res], [idOud, [3, 1]]);
+  assert.deepStrictEqual(r.changed, [1]);
+});

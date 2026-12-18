@@ -357,7 +357,7 @@
     if (!j || !M.cfg.joker || !(j.t < roundStart(rd))) return null;
     return (rd.matches || []).some(m => m.id === j.m) ? j.m : null;
   }
-  const norm = s => String(s == null ? '' : s).trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const norm = s => String(s == null ? '' : s).trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[’‘`´]/g, "'"); // O’Connor = O'Connor
   const numv = x => parseFloat(String(x == null ? '' : x).replace(',', '.'));
   /** Aantal tikfouten tussen twee woorden (Levenshtein). */
   function typos(a, b) {
@@ -568,6 +568,21 @@
   async function mergeFeed(roundsIn, feed) {
     const rounds = JSON.parse(JSON.stringify(roundsIn || {}));
     const changed = new Set();
+    // Dubbele partijen opruimen (zelfde spelers, andere schrijfwijze, bijv. O'Connor / O’Connor): de eerste blijft
+    // (daar staan de voorspellingen op); wat de dubbele wel had en de eerste niet, gaat mee.
+    for (const rd of Object.values(rounds)) {
+      const keep = [];
+      for (const m of rd.matches || []) {
+        const twin = keep.find(k => samePair(k, m.a, m.b));
+        if (!twin) { keep.push(m); continue; }
+        const dir = samePair(twin, m.a, m.b);
+        if (!twin.res && m.res) { twin.res = dir === 'om' ? [m.res[1], m.res[0]] : m.res.slice(); twin.auto = true; }
+        if (!twin.start && m.start) { twin.start = m.start; twin.autoT = true; }
+        if (!twin.pos && m.pos) twin.pos = m.pos;
+        changed.add(rd.n);
+      }
+      if (rd.matches) rd.matches = keep;
+    }
     for (const f of (feed && feed.partijen) || []) {
       const def = ROUNDS[f.n - 1];
       if (!def || !f.a || !f.b) continue;
