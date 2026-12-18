@@ -75,6 +75,9 @@ if (require.main === module) {
     if (nu < TOERNOOI.van || nu > TOERNOOI.tot) { console.log('Buiten de toernooiperiode: niets te doen.'); process.exitCode = 3; return; }
     const uit = await ophalen(TOERNOOI, vorige);
     if (!uit.partijen.length) throw new Error('Geen partijen gevonden op Wikipedia: is de pagina veranderd?');
+    // Veel minder partijen uit het speelschema dan de vorige keer? Dan is de pagina anders opgebouwd: niets overschrijven.
+    const oud = vorige && vorige.bron && vorige.bron.schema;
+    if (oud && uit.bron.schema < oud / 2) throw new Error(`Speelschema: ${uit.bron.schema} partijen gelezen, vorige keer ${oud}. Is de Wikipedia-pagina anders opgebouwd? Vorige uitkomst blijft staan.`);
     if (zelfde(uit, vorige)) { console.log('Niets veranderd (' + uit.partijen.length + ' partijen).'); return; }
     uit.bijgewerkt = nu;
     fs.writeFileSync(doel, JSON.stringify(uit));

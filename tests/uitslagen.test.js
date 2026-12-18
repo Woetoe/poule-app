@@ -145,3 +145,24 @@ test('latere ronde: bekende paren uit de loting komen er alvast bij, met de eers
     [2, 'Joe Cullen', 'Scott Williams', Date.UTC(2026, 11, 20, 12, 30)]  // uit de winnaars
   ]);
 });
+
+test('nieuwe schrijfwijze op Wikipedia: {{PDCFlag|Naam|avg=|b=1}}, ook met een leeg veld', () => {
+  const wt = `==Schedule==
+{{hidden begin|expanded=yes|titlestyle=text-align:center;|title=Friday, 18 December 2026}}
+{| class="wikitable"
+|+ '''Afternoon session (12:30 [[Greenwich Mean Time|GMT]])'''
+|-
+| '''21''' || rowspan="2" | 1 || {{PDCFlag|Kim Huybrechts||avg=86.93}} || {{dart score|0|3}} || {{PDCFlag|Haruki Muramatsu|avg=92.46|b=1}} || {{dart score|2|3}} || colspan=2{{n/a}}
+|-
+| '''22''' || {{PDCFlag|Joe Cullen|avg=96.96|b=1}} || {{dart score|1|3}} || {{PDCFlag|Tommy Morris|avg=91.54}} || x
+|}
+{{hidden end}}
+==Draw==
+`;
+  const s = U.leesSchema(wt, 2026);
+  assert.deepStrictEqual(s.map(x => [x.nr, x.a, x.b, x.res, x.avgB]), [
+    [21, 'Kim Huybrechts', 'Haruki Muramatsu', [0, 3], 92.46],
+    [22, 'Joe Cullen', 'Tommy Morris', null, 91.54] // b=1 (winnaar) past niet bij 1-3: niet vertrouwen
+  ]);
+  assert.strictEqual(s[0].start, Date.UTC(2026, 11, 18, 12, 30));
+});
