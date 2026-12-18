@@ -34,13 +34,41 @@
     s = s.replace(/\{\{(?:flagicon|flag)[^}]*\}\}/gi, '');
     return s;
   }
+  /** Een tabelrij splitsen op '||', maar niet binnen {{...}} of [[...]] (bijv. {{PDCFlag|Naam||avg=}}). */
+  function cellen(rij) {
+    const out = [];
+    let diep = 0, cur = '';
+    for (let i = 0; i < rij.length; i++) {
+      const two = rij.substr(i, 2);
+      if (two === '{{' || two === '[[') { diep++; cur += two; i++; continue; }
+      if ((two === '}}' || two === ']]') && diep > 0) { diep--; cur += two; i++; continue; }
+      if (two === '||' && diep === 0) { out.push(cur); cur = ''; i++; continue; }
+      cur += rij[i];
+    }
+    out.push(cur);
+    return out;
+  }
+
   function speler(c) {
-    let s = celTekst(c);
+    const raw = String(c || '');
+    // nieuwe schrijfwijze: {{PDCFlag|Naam|avg=96.96|b=1}} (b=1 = winnaar), ook {{PDCFlag|txt=Naam|flag=POL}}
+    const pf = /PDCFlag\s*\|([^{}]*)\}\}/i.exec(raw);
+    if (pf) {
+      const ps = parameters(pf[1]);
+      const txt = ps.find(x => /^\s*txt\s*=/.test(x));
+      const naam = celTekst(txt ? txt.replace(/^\s*txt\s*=/, '') : (ps.find(x => !x.includes('=')) || '')).replace(/'{2,}/g, '').trim();
+      if (!/[a-z]/i.test(naam) || /^(tbd|tba|winner|loser)\b/i.test(naam)) return null;
+      const av = ps.find(x => /^\s*avg\s*=/.test(x));
+      const avg = av ? parseFloat(av.replace(/^\s*avg\s*=/, '').replace(',', '.')) : NaN;
+      return { naam, vet: /'''/.test(raw) || ps.some(x => /^\s*b\s*=\s*1\s*$/.test(x)), avg: isFinite(avg) ? avg : null };
+    }
+    let s = celTekst(raw);
     const vet = /'''/.test(s);
+    const am = /\b(\d{2,3}[.,]\d{1,2})\b/.exec(s.replace(/\{\{[^}]*\}\}/g, ''));
     s = s.replace(/\{\{[^}]*\}\}/g, '').replace(/'{2,}/g, '').replace(/&nbsp;/g, ' ');
     s = s.replace(/\(\s*\d+\s*\)/g, '').replace(/\b\d{2,3}[.,]\d{1,2}\b/g, '').replace(/\s+/g, ' ').trim();
     if (!/[a-z]/i.test(s) || /^(tbd|tba|winner|loser)\b/i.test(s)) return null;
-    return { naam: s, vet };
+    return { naam: s, vet, avg: am ? +am[1].replace(',', '.') : null };
   }
   function stand(c) {
     const s = String(c || '');
@@ -68,7 +96,7 @@
       const t = /session\s*\(\s*(\d{1,2})[:.](\d{2})/i.exec(line);
       if (t) { tijd = { h: +t[1], mi: +t[2] }; continue; }
       if (!line.startsWith('|') || !line.includes('||') || /^\|[-+}]/.test(line)) continue;
-      const cells = line.replace(/^\|\s*/, '').split('||');
+      const cells = cellen(line.replace(/^\|\s*/, ''));
       const nr = parseInt(celTekst(cells[0]).replace(/'/g, ''), 10);
       if (!Number.isFinite(nr)) continue;
       let i = 1;
@@ -86,11 +114,10 @@
       if (res && !geldig(res, ronde)) res = null;
       // vetgedrukt = winnaar; als dat niet past bij de stand, vertrouwen we de stand niet
       if (res && (A.vet || B.vet) && (A.vet !== (res[0] > res[1]) || B.vet !== (res[1] > res[0]))) res = null;
-      const avg = c => { const m = /\b(\d{2,3}[.,]\d{1,2})\b/.exec(celTekst(c).replace(/\{\{[^}]*\}\}/g, '')); return m ? +m[1].replace(',', '.') : null; };
       out.push({
         nr, n: ronde, a: A.naam, b: B.naam, res,
         start: Date.UTC(dag.y, dag.mo, dag.d, tijd.h, tijd.mi), // GMT = UTC in december/januari
-        avgA: avg(cells[i]), avgB: avg(cells[i + 2])
+        avgA: A.avg, avgB: B.avg
       });
     }
     out.rondeStart = rondeStart;
