@@ -12,7 +12,7 @@
   const MAANDEN = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
 
   // ------------------------------------------------------------------ hulpjes
-  const norm = s => String(s == null ? '' : s).trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+  const norm = s => String(s == null ? '' : s).trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[’‘`´]/g, "'")
     .replace(/ø/g, 'o').replace(/æ/g, 'ae').replace(/ß/g, 'ss').replace(/ł/g, 'l')
     .replace(/([a-z])(?:ue|oe|ae)/g, (m, x) => x + m[1]).replace(/\s+/g, ' '); // Grüllich = Gruellich
   const tokens = s => norm(s).split(/[\s\-.']+/).filter(Boolean);
@@ -60,7 +60,7 @@
       if (!/[a-z]/i.test(naam) || /^(tbd|tba|winner|loser)\b/i.test(naam)) return null;
       const av = ps.find(x => /^\s*avg\s*=/.test(x));
       const avg = av ? parseFloat(av.replace(/^\s*avg\s*=/, '').replace(',', '.')) : NaN;
-      return { naam, vet: /'''/.test(raw) || ps.some(x => /^\s*b\s*=\s*1\s*$/.test(x)), avg: isFinite(avg) ? avg : null };
+      return { naam: naam.replace(/[’‘`´]/g, "'"), vet: /'''/.test(raw) || ps.some(x => /^\s*b\s*=\s*1\s*$/.test(x)), avg: isFinite(avg) ? avg : null };
     }
     let s = celTekst(raw);
     const vet = /'''/.test(s);
@@ -68,7 +68,7 @@
     s = s.replace(/\{\{[^}]*\}\}/g, '').replace(/'{2,}/g, '').replace(/&nbsp;/g, ' ');
     s = s.replace(/\(\s*\d+\s*\)/g, '').replace(/\b\d{2,3}[.,]\d{1,2}\b/g, '').replace(/\s+/g, ' ').trim();
     if (!/[a-z]/i.test(s) || /^(tbd|tba|winner|loser)\b/i.test(s)) return null;
-    return { naam: s, vet, avg: am ? +am[1].replace(',', '.') : null };
+    return { naam: s.replace(/[’‘`´]/g, "'"), vet, avg: am ? +am[1].replace(',', '.') : null };
   }
   function stand(c) {
     const s = String(c || '');
@@ -172,7 +172,7 @@
         const m = /^\s*RD(\d)-(team|score)(\d+)\s*=([\s\S]*)$/.exec(p);
         if (!m) continue;
         const k = m[1] + '-' + (+m[3]);
-        if (m[2] === 'team') { const naam = bracketNaam(m[4]); if (naam) teams[k] = naam; }
+        if (m[2] === 'team') { const naam = bracketNaam(m[4]); if (naam) teams[k] = naam.replace(/[’‘`´]/g, "'"); }
         else { const v = parseInt(m[4], 10); if (Number.isFinite(v)) scores[k] = v; }
       }
       for (let rd = 1; rd <= 4; rd++) {
