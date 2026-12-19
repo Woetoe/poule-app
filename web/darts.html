@@ -565,14 +565,15 @@ function openRecap(n) {
   const rc = Poule.recap(M, n);
   const svg = recapSvg(rc);
   const inApp = !!window.PouleApp;
-  const canShare = !!(navigator.canShare && navigator.share);
+  const appShare = inApp && typeof window.PouleApp.shareImage === 'function'; // vanaf app-versie met deelknop
+  const canShare = appShare || !!(navigator.canShare && navigator.share);
   let ov = $('recap');
   if (!ov) { ov = document.createElement('div'); ov.id = 'recap'; document.body.appendChild(ov); }
   ov.innerHTML = `<div class="rc-in" role="dialog" aria-label="Rondeoverzicht">
     <div class="seg rc-r">${rondes.map(k => `<button data-rc="${k}" aria-pressed="${k === n}">${esc(M.rounds[k].name)}</button>`).join('')}</div>
     <div class="rc-img">${svg}</div>
-    <p class="note">${inApp ? 'Maak een screenshot en deel hem in de groep.' : canShare ? 'Deel het plaatje meteen in de groep, of maak een screenshot.' : 'Sla het plaatje op en deel het, of maak een screenshot.'}</p>
-    <div class="btns">${inApp ? '' : `<button class="primary" id="rcShare">${canShare ? 'Delen' : 'Opslaan als plaatje'}</button>`}<button id="rcClose">Sluiten</button></div></div>`;
+    <p class="note">${inApp && !appShare ? 'Delen kan vanaf de nieuwe app-versie (zie het startscherm). Maak tot dan een screenshot.' : canShare ? 'Deel het plaatje meteen in de groep.' : 'Sla het plaatje op en deel het, of maak een screenshot.'}</p>
+    <div class="btns">${inApp && !appShare ? '' : `<button class="primary" id="rcShare">${canShare ? 'Delen' : 'Opslaan als plaatje'}</button>`}<button id="rcClose">Sluiten</button></div></div>`;
   ov.hidden = false;
   ov.querySelectorAll('[data-rc]').forEach(b => b.addEventListener('click', () => openRecap(+b.dataset.rc)));
   $('rcClose').addEventListener('click', () => { ov.hidden = true; });
@@ -585,6 +586,8 @@ function openRecap(n) {
       const cv = document.createElement('canvas'); cv.width = 1080; cv.height = 1350;
       cv.getContext('2d').drawImage(img, 0, 0);
       const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
+      const titel = (M.cfg.name || 'Poule') + ' – na ' + rc.name.toLowerCase();
+      if (appShare) { window.PouleApp.shareImage(cv.toDataURL('image/png').split(',')[1], titel); return; }
       const file = new File([blob], `poule-${rc.name.toLowerCase().replace(/\s+/g, '-')}.png`, { type: 'image/png' });
       if (canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file], title: (M.cfg.name || 'Poule') + ' – na ' + rc.name.toLowerCase() });
       else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }

@@ -1,11 +1,13 @@
 package nl.wouter.poule;
 
 import android.app.Activity;
+import android.content.ClipData;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Base64;
 import android.view.Window;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
@@ -18,6 +20,9 @@ import android.webkit.WebViewClient;
 import android.widget.Toast;
 
 import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileOutputStream;
 
 /**
  * Toont de poule-pagina's in een WebView. De pagina's komen van https://appassets.androidplatform.net/www/…,
@@ -129,6 +134,36 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void check() {
             updater.check(false);
+        }
+
+        /** Rondeoverzicht delen: PNG (base64) naar de cache en het deelmenu van Android openen. */
+        @JavascriptInterface
+        public void shareImage(String base64, String title) {
+            try {
+                byte[] png = Base64.decode(base64, Base64.DEFAULT);
+                File f = new File(ShareProvider.dir(MainActivity.this), "poule-overzicht.png");
+                try (FileOutputStream out = new FileOutputStream(f)) {
+                    out.write(png);
+                }
+                Uri uri = Uri.parse("content://" + ShareProvider.AUTHORITY + "/" + f.getName());
+                Intent send = new Intent(Intent.ACTION_SEND);
+                send.setType("image/png");
+                send.putExtra(Intent.EXTRA_STREAM, uri);
+                if (title != null && !title.isEmpty()) send.putExtra(Intent.EXTRA_TEXT, title);
+                send.setClipData(ClipData.newRawUri(title == null ? "" : title, uri));
+                send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                final Intent chooser = Intent.createChooser(send, "Delen");
+                chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                ui.post(() -> {
+                    try {
+                        startActivity(chooser);
+                    } catch (Exception e) {
+                        Toast.makeText(MainActivity.this, "Delen lukte niet", Toast.LENGTH_SHORT).show();
+                    }
+                });
+            } catch (Exception e) {
+                ui.post(() -> Toast.makeText(MainActivity.this, "Delen lukte niet", Toast.LENGTH_SHORT).show());
+            }
         }
 
         @JavascriptInterface
