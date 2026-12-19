@@ -388,3 +388,16 @@ test('verloop: punten per sessie, en poppetje (favoriete darter) wordt gelezen',
   const r = Poule.standings(M).rows[0];
   assert.deepStrictEqual([r.wins, r.exact, r.fav.d], [1, 1, 'Stephen Bunting']);
 });
+
+test('tijd volgt: voorlopige starttijd wordt de echte zodra die bekend is', async () => {
+  const t0 = Date.UTC(2026, 11, 20, 12, 30), echt = Date.UTC(2026, 11, 22, 19, 0);
+  let r = await Poule.mergeFeed({}, { partijen: [{ n: 2, pos: 1, a: 'Luke Littler', b: 'Adam Sevada', start: t0, voorlopig: true }] });
+  let m = r.rounds[2].matches[0];
+  assert.deepStrictEqual([m.start, m.voorlopig], [t0, true]);
+  r = await Poule.mergeFeed(r.rounds, { partijen: [{ n: 2, pos: 1, a: 'Luke Littler', b: 'Adam Sevada', start: echt }] });
+  m = r.rounds[2].matches[0];
+  assert.deepStrictEqual([m.start, !!m.voorlopig], [echt, false]);
+  // Wikipedia (in de app) is sneller dan de GitHub-bron: echte tijd gaat voor
+  const c = Poule.combine({ partijen: [{ n: 2, pos: 1, a: 'Luke Littler', b: 'Adam Sevada', start: t0, voorlopig: true }] }, [{ n: 2, pos: 1, a: 'Luke Littler', b: 'Adam Sevada', start: echt }]);
+  assert.deepStrictEqual([c.partijen[0].start, !!c.partijen[0].voorlopig], [echt, false]);
+});

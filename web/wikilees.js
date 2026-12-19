@@ -256,7 +256,7 @@
     const rondeStart = schema.rondeStart || {};
     const inSchema = new Set(schema.map(x => x.n + '|' + paar(x.a, x.b)));
     const extra = (loting.paren || []).filter(x => x.n > 1 && rondeStart[x.n] && !inSchema.has(x.n + '|' + paar(x.a, x.b)))
-      .map(x => ({ nr: 1000 + x.n * 100 + x.pos, n: x.n, a: x.a, b: x.b, res: null, start: rondeStart[x.n] }));
+      .map(x => ({ nr: 1000 + x.n * 100 + x.pos, n: x.n, a: x.a, b: x.b, res: null, start: rondeStart[x.n], voorlopig: true }));
     const rij = schema.concat(extra).sort((x, y) => x.n - y.n || x.nr - y.nr);
     for (const s of rij) {
       const sleutel = s.n + '|' + paar(s.a, s.b);
@@ -293,7 +293,9 @@
         }
       }
       if (res && pos) (winnaarOp[s.n] = winnaarOp[s.n] || {})[pos] = norm(res[0] > res[1] ? s.a : s.b);
-      partijen.push({ n: s.n, nr: s.nr, pos, a: s.a, b: s.b, start: s.start, res });
+      const pt = { n: s.n, nr: s.nr, pos, a: s.a, b: s.b, start: s.start, res };
+      if (s.voorlopig) pt.voorlopig = true; // speeltijd nog niet bekend: start = eerste sessie van de ronde (uiterste sluittijd)
+      partijen.push(pt);
     }
     // Nog niet in schema of bracket, maar beide winnaars bekend: die partij staat ook al vast.
     for (let n = 1; n < 7; n++) {
@@ -307,7 +309,7 @@
         if (bezet.has(pos) || !w[q + 1]) continue;
         const a = naam[w[q]], b = naam[w[q + 1]];
         if (!a || !b) continue;
-        partijen.push({ n: volgende, nr: 1000 + volgende * 100 + pos, pos, a, b, start: rondeStart[volgende], res: null });
+        partijen.push({ n: volgende, nr: 1000 + volgende * 100 + pos, pos, a, b, start: rondeStart[volgende], res: null, voorlopig: true });
         bezet.add(pos);
       }
     }
