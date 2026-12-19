@@ -367,3 +367,24 @@ test('dubbele partij door andere schrijfwijze (O\u2019Connor) wordt opgeruimd, v
   assert.deepStrictEqual([r.rounds[1].matches[0].id, r.rounds[1].matches[0].res], [idOud, [3, 1]]);
   assert.deepStrictEqual(r.changed, [1]);
 });
+
+test('verloop: punten per sessie, en poppetje (favoriete darter) wordt gelezen', async () => {
+  as('wouter');
+  const code = await Poule.create({ name: 'Trend' }, 'Wouter');
+  let { P, M } = await Poule.load(code);
+  const me = (await Poule.me()).pid;
+  const t1 = Date.now() + 3600000, t2 = t1 + 3600000;
+  const a = await Poule.matchId(1, 'A One', 'B Two'), b = await Poule.matchId(1, 'C Three', 'D Four');
+  await Poule.put(P, 'rnd/1', { n: 1, name: 'Ronde 1', bo: 5, matches: [
+    { id: a, a: 'A One', b: 'B Two', start: t1, res: [3, 0] }, { id: b, a: 'C Three', b: 'D Four', start: t2, res: [1, 3] }] });
+  await Poule.put(P, 'vsp/' + me + '-' + a, { s: [3, 0] });
+  await Poule.put(P, 'vsp/' + me + '-' + b, { s: [3, 1] });
+  await Poule.put(P, 'fav/' + me + '-main', { d: 'Stephen Bunting', k: 3 });
+  ({ M } = await Poule.load(code));
+  const tr = Poule.trend(M);
+  assert.deepStrictEqual(tr.series[me], [0, 5, 5]);
+  assert.strictEqual(tr.pts.length, 3);
+  assert.deepStrictEqual(M.favs[me], { d: 'Stephen Bunting', k: 3 });
+  const r = Poule.standings(M).rows[0];
+  assert.deepStrictEqual([r.wins, r.exact, r.fav.d], [1, 1, 'Stephen Bunting']);
+});

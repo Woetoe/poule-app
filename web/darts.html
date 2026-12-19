@@ -96,6 +96,15 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .rowl .bar{height:6px;border-radius:3px;background:var(--green);margin-top:5px}
 .rowl.me .bar{background:var(--red)}.rowl.me .nm{color:var(--redink)}
 .rowl .val{font:900 30px "Big Shoulders Display",sans-serif;text-align:right;white-space:nowrap;line-height:1}
+.rowl .who{display:flex;align-items:center;gap:9px}.rowl .who small{margin-top:1px}
+.rowl small.hits{color:var(--ink);margin-top:4px}
+.ava{flex:none;display:block}
+.trend{width:100%;height:auto;display:block;margin-top:8px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden}
+.seg button{border:0;border-radius:0;padding:6px 12px;font-size:13px;background:transparent}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+.swatch{width:34px;min-width:34px;max-width:34px;height:34px;flex:none;border-radius:50%;padding:0;border:3px solid transparent}
+.swatch[aria-pressed="true"]{border-color:var(--ink)}
 .rowl .val small{font:600 13px Barlow,sans-serif;color:var(--good)}
 .cols{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:28px;align-items:start}
 .list .it{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
@@ -395,11 +404,71 @@ function matchCard(rd, m, T, joker, jOpen) {
 }
 
 /* --- stand */
+/* --- poppetjes en verloop */
+const initials = n => String(n || '').split(/\s+/).filter(w => w && !/^(van|de|den|der|von|da|di|du|la|le)$/i.test(w)).map(w => w[0]).join('').slice(0, 2).toUpperCase() || '?';
+/** Kleur en tekst van iemands poppetje: favoriete darter (zelf gekozen) of, zonder keuze, grijs met eigen initialen. */
+function look(pid) {
+  const f = M.favs[pid], ids = Object.keys(M.cfg.members);
+  if (f && f.d) return { col: Poule.SHIRTS[f.k] || Poule.SHIRTS[0], txt: initials(f.d), who: f.d };
+  return { col: Poule.SHIRTS[(ids.indexOf(pid) + 3) % Poule.SHIRTS.length], txt: initials((M.cfg.members[pid] || {}).name), who: '', plain: true };
+}
+/** Klein darter-poppetje (eigen tekening): hoofd, shirt in de gekozen kleur met initialen, pijltje in de hand. */
+function figure(col, txt, size, plain) {
+  return `<svg class="ava" width="${size}" height="${size}" viewBox="0 0 40 40" aria-hidden="true">
+    <circle cx="20" cy="20" r="19" fill="${plain ? 'var(--soft)' : 'color-mix(in srgb,' + col + ' 18%, var(--card))'}" stroke="${col}" stroke-width="1.5"/>
+    <path d="M8 36c0-8 5-12 12-12s12 4 12 12z" fill="${plain ? '#8d877b' : col}"/>
+    <circle cx="20" cy="15" r="6" fill="#e9c29f"/><path d="M14 13.5c1-4 11-4.5 12 0-2-1.6-9-1.8-12 0z" fill="#3a2a20"/>
+    <text x="20" y="34" text-anchor="middle" font-size="7.5" font-weight="800" fill="#fff" font-family="Barlow,sans-serif">${esc(txt)}</text>
+    <path d="M29 26l7-7" stroke="#cfcfcf" stroke-width="1.6" stroke-linecap="round"/><path d="M35 18l2.5-1-1 2.5z" fill="${col}"/></svg>`;
+}
+const ava = (pid, size) => { const l = look(pid); return figure(l.col, l.txt, size, l.plain); };
+
+let trendMode = 'pts';
+function trendCard() {
+  const tr = Poule.trend(M), pids = Object.keys(M.cfg.members);
+  if (tr.pts.length < 3) return `<div class="card sect"><h3>Verloop</h3><p class="note" style="margin:0">De grafiek verschijnt na de tweede gespeelde sessie.</p></div>`;
+  const n = tr.pts.length, W = 360, H = 230, L = 30, R = 78, T = 12, B = 26;
+  const val = (pid, i) => trendMode === 'pts' ? tr.series[pid][i] : Math.max(...pids.map(q => tr.series[q][i])) - tr.series[pid][i];
+  const hi = Math.max(1, ...pids.map(pid => Math.max(...tr.series[pid].map((_, i) => val(pid, i)))));
+  const x = i => L + (W - L - R) * i / (n - 1);
+  const y = v => trendMode === 'pts' ? T + (H - T - B) * (1 - v / hi) : T + (H - T - B) * (v / hi);
+  const step = hi > 200 ? 50 : hi > 80 ? 20 : hi > 40 ? 10 : 5;
+  let grid = '';
+  for (let v = 0; v <= hi; v += step) grid += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 5}" y="${y(v) + 3.5}" text-anchor="end" font-size="9" fill="var(--mute)">${trendMode === 'gap' && v ? '−' : ''}${v}</text>`;
+  const lab = [0, Math.floor((n - 1) / 2), n - 1].filter((v, i, a) => a.indexOf(v) === i)
+    .map(i => `<text x="${x(i)}" y="${H - 8}" text-anchor="${i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'}" font-size="9" fill="var(--mute)">${esc(tr.pts[i].label === 'start' ? 'start' : tr.pts[i].label === 'bonus' ? 'bonus' : tr.pts[i].label.replace(/,.*/, ''))}</text>`).join('');
+  // eerst de anderen, dan jezelf bovenop
+  const order = pids.slice().sort((a, b) => (a === ME.pid) - (b === ME.pid));
+  const lines = order.map(pid => {
+    const l = look(pid), me = pid === ME.pid;
+    return `<polyline fill="none" stroke="${l.col}" stroke-width="${me ? 3.2 : 1.8}" stroke-linejoin="round" stroke-linecap="round" opacity="${me || pids.length < 6 ? 1 : .8}" points="${tr.series[pid].map((_, i) => x(i).toFixed(1) + ',' + y(val(pid, i)).toFixed(1)).join(' ')}"/>`;
+  }).join('');
+  // poppetjes aan het eind; labels niet over elkaar
+  const ends = pids.map(pid => ({ pid, y: y(val(pid, n - 1)), v: val(pid, n - 1) })).sort((a, b) => a.y - b.y);
+  for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 20) ends[i].y = ends[i - 1].y + 20;
+  const over = ends.length ? ends[ends.length - 1].y - (H - B + 4) : 0;
+  if (over > 0) ends.forEach(e => { e.y -= over; });
+  const tags = ends.map(e => { const l = look(e.pid); return `<line x1="${x(n - 1)}" y1="${y(e.v)}" x2="${W - R + 6}" y2="${e.y}" stroke="${l.col}" stroke-width="1" opacity=".6"/>
+    <g transform="translate(${W - R + 6},${e.y - 9})">${figure(l.col, l.txt, 18, l.plain).replace('<svg class="ava"', '<svg')}</g>
+    <text x="${W - R + 27}" y="${e.y + 3.5}" font-size="10" font-weight="${e.pid === ME.pid ? 800 : 600}" fill="var(--ink)">${esc(String(M.cfg.members[e.pid].name).slice(0, 10))}</text>`; }).join('');
+  return `<div class="card sect"><h3>Verloop</h3>
+    <div class="seg" role="group" aria-label="Weergave"><button data-tm="pts" aria-pressed="${trendMode === 'pts'}">Punten</button><button data-tm="gap" aria-pressed="${trendMode === 'gap'}">Achterstand op nr. 1</button></div>
+    <svg class="trend" viewBox="0 0 ${W} ${H}" role="img" aria-label="${trendMode === 'pts' ? 'Punten per deelnemer na elke sessie' : 'Achterstand op de koploper na elke sessie'}">${grid}${lines}${tags}${lab}</svg>
+    <p class="note" style="margin:6px 0 0">${trendMode === 'pts' ? 'Totaal na elke sessie' : 'Hoeveel punten iemand achter de koploper stond, na elke sessie (bovenaan = koploper)'}. Je eigen lijn is het dikst. Kies je poppetje bij "Ik".</p></div>`;
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('button[data-tm]');
+  if (!b) return;
+  trendMode = b.dataset.tm; render();
+});
+
 function vStand(st) {
   const c = M.cfg, max = Math.max(...st.rows.map(r => r.t), 1);
   const nb = M.questions.reduce((s, q) => s + (q.max || 0), 0);
+  const gespeeld = Object.values(M.rounds).reduce((a, rd) => a + (rd.matches || []).filter(m => m.res).length, 0);
   $('main').innerHTML = `<div class="cols"><div><h2>Stand</h2><p class="lead">P = partijen, B = bonusvragen${st.rows.some(r => r.x) ? ', gekregen = punten van de beheerder (bijv. bij later instappen)' : ''}. ${c.tiebreak === 'exact' ? 'Bij gelijke punten wint wie de meeste exacte setstanden heeft.' : 'Bij gelijke punten wordt het prijzengeld gedeeld.'}</p>
-    ${st.rows.map(r => `<div class="rowl${r.pid === ME.pid ? ' me' : ''}"><span class="pos">${r.pos}</span><div><span class="nm">${esc(r.name)}${r.pid === ME.pid ? ' (jij)' : ''}</span><small>P ${nl(r.w)} · B ${r.b}${r.x ? ` · <b>${r.x > 0 ? '+' : ''}${nl(r.x)} gekregen</b>` : ''} · ${r.exact}× exact</small><div class="bar" style="width:${r.t / max * 100}%"></div></div><span class="val">${nl(r.t)}${r.prize ? `<small><br>${eur(r.prize)}</small>` : ''}</span></div>`).join('')}
+    ${st.rows.map(r => `<div class="rowl${r.pid === ME.pid ? ' me' : ''}"><span class="pos">${r.pos}</span><div><span class="who">${ava(r.pid, 34)}<span><span class="nm">${esc(r.name)}${r.pid === ME.pid ? ' (jij)' : ''}</span>${r.fav && r.fav.d ? `<small>als ${esc(r.fav.d)}</small>` : ''}</span></span><small class="hits"><b>${r.wins}</b> van ${gespeeld} goed · <b>${r.exact}</b> exact</small><small>P ${nl(r.w)} · B ${r.b}${r.x ? ` · <b>${r.x > 0 ? '+' : ''}${nl(r.x)} gekregen</b>` : ''}</small><div class="bar" style="width:${r.t / max * 100}%"></div></div><span class="val">${nl(r.t)}${r.prize ? `<small><br>${eur(r.prize)}</small>` : ''}</span></div>`).join('')}
+    ${trendCard()}
     </div><div><div class="card"><h3>Prijzenpot</h3><p class="note" style="margin-top:0">${st.rows.length} deelnemers × ${eur(c.inleg)} = ${eur(st.pot)}</p>
     <table><tbody>${c.prizes.map((p, i) => `<tr><td>${i + 1}e plaats</td><td class="r">${p}%</td><td class="r">${eur(st.pot * p / 100)}</td></tr>`).join('')}</tbody></table></div>
     <div class="card" style="margin-top:12px"><h3>Puntentelling</h3><table><tbody>
@@ -695,6 +764,13 @@ async function importExcel(e) {
 }
 
 /* --- ik */
+/** Alle spelers uit het toernooi, op achternaam. */
+function darters() {
+  const set = new Set();
+  Object.values(M.rounds).forEach(rd => (rd.matches || []).forEach(m => { set.add(m.a); set.add(m.b); }));
+  const last = n => n.split(' ').slice(-1)[0];
+  return [...set].filter(Boolean).sort((a, b) => last(a).localeCompare(last(b), 'nl'));
+}
 async function vMe() {
   const c = M.cfg;
   $('main').innerHTML = `<div class="card" style="max-width:640px"><h2>${esc(c.members[ME.pid].name)}</h2>
@@ -702,8 +778,20 @@ async function vMe() {
     <label for="lc">Jouw inlogcode</label><textarea id="lc" readonly></textarea>
     <div class="btns"><button id="lcCp">Kopiëren</button></div>
     <p class="note">Deel deze code met niemand: wie hem heeft, kan namens jou voorspellen.</p></div>
+    <div class="card sect" style="max-width:640px"><h3>Jouw poppetje</h3>
+    <p class="note" style="margin-top:0">Kies je favoriete darter en een shirtkleur. Zo sta je in de stand en in de grafiek.</p>
+    <div class="who" style="display:flex;align-items:center;gap:12px;margin:8px 0" id="favPrev"></div>
+    <label for="favD">Favoriete darter</label><select id="favD"><option value="">Geen (grijs poppetje)</option>${darters().map(d => `<option${(M.favs[ME.pid] || {}).d === d ? ' selected' : ''}>${esc(d)}</option>`).join('')}</select>
+    <label class="sect">Shirtkleur</label><div class="btns" id="favK">${Poule.SHIRTS.map((c, i) => `<button class="swatch" data-k="${i}" style="background:${c}" aria-label="Kleur ${i + 1}" aria-pressed="${((M.favs[ME.pid] || {}).k || 0) === i}"></button>`).join('')}</div>
+    <div class="btns sect"><button class="primary" id="favGo">Opslaan</button></div></div>
     <div class="card sect" style="max-width:640px"><h3>Deze poule op dit toestel</h3><p class="note" style="margin-top:0">Haalt de poule alleen uit je lijst op dit toestel. Je blijft deelnemer.</p>
     <div class="btns"><button id="leave">Uit mijn lijst halen</button></div></div>`;
+  let favK = (M.favs[ME.pid] || {}).k || 0;
+  const prev = () => { const d = $('favD').value; $('favPrev').innerHTML = figure(Poule.SHIRTS[favK], d ? initials(d) : initials(c.members[ME.pid].name), 56, !d) + `<span><b>${esc(c.members[ME.pid].name)}</b><small style="display:block;color:var(--mute)">${d ? 'als ' + esc(d) : 'nog geen darter gekozen'}</small></span>`; };
+  prev();
+  $('favD').addEventListener('change', prev);
+  $('favK').querySelectorAll('[data-k]').forEach(b => b.addEventListener('click', () => { favK = +b.dataset.k; $('favK').querySelectorAll('[data-k]').forEach(x => x.setAttribute('aria-pressed', x === b)); prev(); }));
+  $('favGo').addEventListener('click', () => act(async () => { await Poule.put(P, 'fav/' + ME.pid + '-main', { d: $('favD').value, k: favK }); toast('Poppetje opgeslagen'); }));
   $('lc').value = await Poule.loginCode();
   $('lcCp').addEventListener('click', async () => { try { await navigator.clipboard.writeText($('lc').value); toast('Inlogcode gekopieerd'); } catch (e) { $('lc').select(); toast('Houd de tekst ingedrukt om te kopiëren.'); } });
   $('leave').addEventListener('click', () => { Poule.forget(P.code); location.href = 'index.html'; });

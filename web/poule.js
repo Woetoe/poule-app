@@ -206,7 +206,7 @@
   // ---------------------------------------------------------------- model bouwen (met controle)
   /** Bouwt uit de records het beeld van de poule. Alleen ondertekend en toegestaan telt. */
   async function build(P, recs) {
-    const M = { cfg: null, rounds: {}, questions: [], preds: {}, jokers: {}, bonus: {}, requests: [], rejected: 0, adminChanged: false };
+    const M = { cfg: null, rounds: {}, questions: [], preds: {}, jokers: {}, bonus: {}, favs: {}, requests: [], rejected: 0, adminChanged: false };
     const cfgRec = recs.find(r => r.path === 'cfg/main');
     if (!cfgRec) return M;
     let cfg;
@@ -243,6 +243,7 @@
       if (r.soort === 'vsp') (M.preds[r.by] = M.preds[r.by] || {})[key] = { s: d.s, t: r.t };
       else if (r.soort === 'jok') (M.jokers[r.by] = M.jokers[r.by] || {})[key] = { m: d.m, t: r.t };
       else if (r.soort === 'bon') (M.bonus[r.by] = M.bonus[r.by] || {})[key] = { a: d.a, t: r.t };
+      else if (r.soort === 'fav') M.favs[r.by] = { d: String(d.d || '').slice(0, 40), k: Math.max(0, Math.min(SHIRTS.length - 1, d.k | 0)) };
       else M.rejected++;
     }
     M.requests.sort((a, b) => (a.t || 0) - (b.t || 0));
@@ -399,6 +400,42 @@
     if (q.type === 'Tekst') return textMatch(ans.a, q.out) ? q.max : 0;
     return norm(ans.a) === norm(q.out) ? q.max : 0;
   }
+  /** Shirtkleuren voor het poppetje (favoriete darter) in de stand en de grafiek. */
+  const SHIRTS = ['#d01f2e', '#1f5fd0', '#138a4b', '#e0a106', '#7b3fd0', '#e0620f', '#0f9aa8', '#d03f97', '#3b3b3b', '#8a5a2b'];
+
+  /**
+   * Verloop van de stand: na elke sessie (zelfde starttijd) de totale punten per deelnemer.
+   * Punten van de beheerder ("gekregen") tellen vanaf het begin mee; bonusvragen op het einde, zodra ze een uitkomst hebben.
+   * Geeft { pts: [{t, label}], series: {pid: [totaal per punt]} }.
+   */
+  function trend(M) {
+    const cfg = M.cfg, pids = Object.keys(cfg.members || {});
+    const played = [];
+    for (const rd of Object.values(M.rounds)) for (const m of rd.matches || []) if (m.res && m.start) played.push({ rd, m });
+    played.sort((x, y) => x.m.start - y.m.start);
+    const sessies = [];
+    for (const p of played) {
+      const last = sessies[sessies.length - 1];
+      if (last && last.t === p.m.start) last.list.push(p); else sessies.push({ t: p.m.start, list: [p] });
+    }
+    const tot = {}, series = {};
+    pids.forEach(pid => { tot[pid] = Number(cfg.members[pid].extra) || 0; series[pid] = [tot[pid]]; });
+    const pts = [{ t: null, label: 'start' }];
+    for (const se of sessies) {
+      for (const pid of pids) {
+        for (const { rd, m } of se.list) tot[pid] += matchPoints(cfg, rd, m, (M.preds[pid] || {})[m.id], jokerOf(M, pid, rd) === m.id).pts;
+        series[pid].push(Math.round(tot[pid] * 100) / 100);
+      }
+      pts.push({ t: se.t, label: fmtTime(se.t) });
+    }
+    const klaar = M.questions.filter(q => q.out !== '' && q.out != null);
+    if (klaar.length) {
+      for (const pid of pids) { for (const q of klaar) tot[pid] += bonusPoints(M, q, pid) || 0; series[pid].push(Math.round(tot[pid] * 100) / 100); }
+      pts.push({ t: null, label: 'bonus' });
+    }
+    return { pts, series };
+  }
+
   function standings(M) {
     const cfg = M.cfg;
     const rows = Object.keys(cfg.members || {}).map(pid => {
@@ -414,7 +451,7 @@
       w = Math.round(w * 100) / 100;
       // punten die de beheerder iemand heeft gegeven (bijv. bij laat instappen); voor iedereen zichtbaar in de stand
       const x = Math.round((Number(cfg.members[pid].extra) || 0) * 100) / 100;
-      return { pid, name: cfg.members[pid].name, w, b, x, t: Math.round((w + b + x) * 100) / 100, exact, wins };
+      return { pid, name: cfg.members[pid].name, fav: M.favs[pid] || null, w, b, x, t: Math.round((w + b + x) * 100) / 100, exact, wins };
     });
     rows.sort((a, b) => b.t - a.t || (cfg.tiebreak === 'exact' ? b.exact - a.exact : 0) || a.name.localeCompare(b.name));
     // plaatsen: gelijke stand (ook na tiebreak) = gedeelde plaats
@@ -491,10 +528,10 @@
   const feedCache = {}; // id → {at, data}
   /** De uitslagen van de GitHub Action (hooguit één keer per minuut opgehaald). Geen internet of fout: de vorige, of null. */
   async function getFeed(id) {
+    if (!env.feed) return null;
     const c = feedCache[id];
     if (c && env.now() - c.at < 60000) return c.data;
     try {
-      if (!env.feed) return null;
       const r = await env.feed(FEED_BASE + encodeURIComponent(id) + '.json?m=' + Math.floor(env.now() / 60000));
       if (!r || !r.ok) throw new Error('feed ' + (r && r.status));
       const data = await r.json();
@@ -652,7 +689,7 @@
   const api = {
     DEFAULT_DB, FEED_BASE, DEFAULT_FEED, ROUNDS, getFeed, getWiki, combine, mergeFeed, applyFeed, samePair, setEnv: e => Object.assign(env, e), cleanCode, derive, me, loginCode, useLoginCode,
     myPoules, remember, forget, known, put, del, fetchAll, build, load, create, join, defaultCfg, defaultQuestions,
-    amsToEpoch, fmtTime, matchPoints, jokerOf, bonusPoints, standings, roundStart, factorOf, matchId, parseScore,
+    amsToEpoch, fmtTime, matchPoints, jokerOf, bonusPoints, standings, trend, SHIRTS, roundStart, factorOf, matchId, parseScore,
     scoreOptions, norm, numv, textMatch, samePub, pubOf, advance, winnerOf, amsLocal, fromAmsLocal
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
