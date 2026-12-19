@@ -408,10 +408,10 @@
    * Punten van de beheerder ("gekregen") tellen vanaf het begin mee; bonusvragen op het einde, zodra ze een uitkomst hebben.
    * Geeft { pts: [{t, label}], series: {pid: [totaal per punt]} }.
    */
-  function trend(M) {
+  function trend(M, uptoRound) {
     const cfg = M.cfg, pids = Object.keys(cfg.members || {});
     const played = [];
-    for (const rd of Object.values(M.rounds)) for (const m of rd.matches || []) if (m.res && m.start) played.push({ rd, m });
+    for (const rd of Object.values(M.rounds)) { if (uptoRound && rd.n > uptoRound) continue; for (const m of rd.matches || []) if (m.res && m.start) played.push({ rd, m }); }
     played.sort((x, y) => x.m.start - y.m.start);
     const sessies = [];
     for (const p of played) {
@@ -428,12 +428,66 @@
       }
       pts.push({ t: se.t, label: fmtTime(se.t) });
     }
-    const klaar = M.questions.filter(q => q.out !== '' && q.out != null);
+    const klaar = uptoRound ? [] : M.questions.filter(q => q.out !== '' && q.out != null);
     if (klaar.length) {
       for (const pid of pids) { for (const q of klaar) tot[pid] += bonusPoints(M, q, pid) || 0; series[pid].push(Math.round(tot[pid] * 100) / 100); }
       pts.push({ t: null, label: 'bonus' });
     }
     return { pts, series };
+  }
+
+  /**
+   * Overzicht van één ronde (voor het deelplaatje): stand na die ronde, punten/goed/exact in de ronde,
+   * beste sessie, meeste exact en grootste stijger (plaats vóór vs na de ronde).
+   */
+  function recap(M, n) {
+    const cfg = M.cfg, pids = Object.keys(cfg.members || {});
+    const rd = M.rounds[n];
+    if (!rd) return null;
+    const ms = (rd.matches || []).filter(m => m.res && m.start);
+    if (!ms.length) return null;
+    const upto = (pid, maxN, before) => {
+      let t = Number(cfg.members[pid].extra) || 0;
+      for (const r of Object.values(M.rounds)) {
+        if (r.n > maxN) continue;
+        for (const m of r.matches || []) {
+          if (!m.res || !m.start || (before && r.n === maxN)) continue;
+          t += matchPoints(cfg, r, m, (M.preds[pid] || {})[m.id], jokerOf(M, pid, r) === m.id).pts;
+        }
+      }
+      return Math.round(t * 100) / 100;
+    };
+    const rank = vals => { const s = pids.slice().sort((a, b) => vals[b] - vals[a]); const out = {}; s.forEach((p, i) => { out[p] = i > 0 && vals[p] === vals[s[i - 1]] ? out[s[i - 1]] : i + 1; }); return out; };
+    const voor = {}, na = {};
+    pids.forEach(pid => { voor[pid] = upto(pid, n, true); na[pid] = upto(pid, n, false); });
+    const rv = rank(voor), rn = rank(na);
+    const sessies = {};
+    ms.forEach(m => { (sessies[m.start] = sessies[m.start] || []).push(m); });
+    const rows = pids.map(pid => {
+      let pts = 0, wins = 0, exact = 0, best = { pts: -1, t: null };
+      for (const [t, list] of Object.entries(sessies)) {
+        let sp = 0;
+        for (const m of list) {
+          const r = matchPoints(cfg, rd, m, (M.preds[pid] || {})[m.id], jokerOf(M, pid, rd) === m.id);
+          sp += r.pts; if (r.win) wins++; if (r.exact) exact++;
+        }
+        pts += sp;
+        if (sp > best.pts) best = { pts: Math.round(sp * 100) / 100, t: +t };
+      }
+      return { pid, name: cfg.members[pid].name, fav: M.favs[pid] || null, tot: na[pid], ronde: Math.round(pts * 100) / 100,
+        wins, exact, pos: rn[pid], posVoor: rv[pid], best };
+    }).sort((a, b) => a.pos - b.pos || b.exact - a.exact);
+    const maxBy = f => rows.slice().sort((a, b) => f(b) - f(a))[0];
+    const top = maxBy(r => r.best.pts), ex = maxBy(r => r.exact), rs = maxBy(r => r.ronde);
+    const stijger = n > 1 ? maxBy(r => r.posVoor - r.pos) : null;
+    const tr = trend(M, n);
+    const starts = ms.map(m => m.start);
+    return { n, name: rd.name, played: ms.length, total: (rd.matches || []).length, van: Math.min(...starts), tot: Math.max(...starts), rows,
+      bestSessie: top && top.best.t ? { name: top.name, pid: top.pid, pts: top.best.pts, t: top.best.t } : null,
+      meesteExact: ex ? { name: ex.name, pid: ex.pid, n: ex.exact } : null,
+      rondeScore: rs ? { name: rs.name, pid: rs.pid, pts: rs.ronde } : null,
+      stijger: stijger && stijger.posVoor - stijger.pos > 0 ? { name: stijger.name, pid: stijger.pid, van: stijger.posVoor, naar: stijger.pos } : null,
+      trend: tr };
   }
 
   function standings(M) {
@@ -581,6 +635,7 @@
       if (!f) { out.partijen.push(w); continue; }
       if (!f.res && w.res) f.res = norm(f.a) === norm(w.a) ? w.res : [w.res[1], w.res[0]];
       if (!f.pos && w.pos) f.pos = w.pos;
+      if (f.voorlopig && !w.voorlopig && w.start) { f.start = w.start; delete f.voorlopig; } // Wikipedia heeft de echte tijd al
     }
     out.wiki = true;
     return out;
@@ -631,7 +686,9 @@
       const res = validRes(f.res, rd.bo) ? (dir === 'om' ? [f.res[1], f.res[0]] : f.res.slice()) : null;
       if (!m) {
         if (f.pos && rd.matches.some(x => x.pos === f.pos)) continue;
-        rd.matches.push({ id, a: f.a, b: f.b, start: f.start || null, res, pos: f.pos || null, nr: f.nr || null, auto: !!res, autoT: !!f.start });
+        const nm = { id, a: f.a, b: f.b, start: f.start || null, res, pos: f.pos || null, nr: f.nr || null, auto: !!res, autoT: !!f.start };
+        if (f.voorlopig) nm.voorlopig = true;
+        rd.matches.push(nm);
         changed.add(f.n);
         continue;
       }
@@ -640,6 +697,10 @@
       }
       if (f.start && !m.handT && (!m.start || (m.autoT && m.start !== f.start))) {
         m.start = f.start; m.autoT = true; changed.add(f.n);
+      }
+      if (!m.handT && m.autoT && !!m.voorlopig !== !!f.voorlopig) {
+        if (f.voorlopig) m.voorlopig = true; else delete m.voorlopig;
+        changed.add(f.n);
       }
       if (f.pos && !m.pos && !rd.matches.some(x => x.pos === f.pos)) { m.pos = f.pos; changed.add(f.n); }
       if (f.nr && m.nr !== f.nr) { m.nr = f.nr; changed.add(f.n); }
@@ -689,7 +750,7 @@
   const api = {
     DEFAULT_DB, FEED_BASE, DEFAULT_FEED, ROUNDS, getFeed, getWiki, combine, mergeFeed, applyFeed, samePair, setEnv: e => Object.assign(env, e), cleanCode, derive, me, loginCode, useLoginCode,
     myPoules, remember, forget, known, put, del, fetchAll, build, load, create, join, defaultCfg, defaultQuestions,
-    amsToEpoch, fmtTime, matchPoints, jokerOf, bonusPoints, standings, trend, SHIRTS, roundStart, factorOf, matchId, parseScore,
+    amsToEpoch, fmtTime, matchPoints, jokerOf, bonusPoints, standings, trend, recap, SHIRTS, roundStart, factorOf, matchId, parseScore,
     scoreOptions, norm, numv, textMatch, samePub, pubOf, advance, winnerOf, amsLocal, fromAmsLocal
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

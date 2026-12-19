@@ -100,6 +100,14 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .rowl small.hits{color:var(--ink);margin-top:4px}
 .ava{flex:none;display:block}
 .trend{width:100%;height:auto;display:block;margin-top:8px}
+#recap{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.82);overflow:auto;padding:14px}
+#recap[hidden]{display:none}
+#recap .rc-in{max-width:540px;margin:0 auto;color:#f4efe6}
+#recap .rc-img svg{width:100%;height:auto;display:block;border-radius:14px}
+#recap .seg{margin-bottom:10px;flex-wrap:wrap;border-color:#555}
+#recap .seg button{color:#f4efe6}
+#recap .seg button[aria-pressed="true"]{background:#f4efe6;color:#141312}
+#recap .note{color:#cfc8bb}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden}
 .seg button{border:0;border-radius:0;padding:6px 12px;font-size:13px;background:transparent}
 .seg button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
@@ -371,12 +379,16 @@ function vPredict() {
   }).join('') + '<p class="note sect">Tijden in Nederlandse tijd. Een voorspelling telt als hij vóór de start van de partij is opgeslagen.</p>';
 }
 const when = t => (t ? Poule.fmtTime(t) : 'tijd volgt');
-const byStart = (a, b) => (a.start || Infinity) - (b.start || Infinity) || (a.nr || 999) - (b.nr || 999) || (a.pos || 0) - (b.pos || 0);
+const byStart = (a, b) => (!!a.voorlopig - !!b.voorlopig) || (a.start || Infinity) - (b.start || Infinity) || (a.nr || 999) - (b.nr || 999) || (a.pos || 0) - (b.pos || 0);
 function matchCard(rd, m, T, joker, jOpen) {
   const pred = (M.preds[ME.pid] || {})[m.id], started = !!m.res || (!!m.start && T >= m.start), c = M.cfg;
+  const wacht = !m.res && m.voorlopig && started; // speeltijd nog niet bekend en de uiterste sluittijd is voorbij
   const p = pred && pred.t < m.start ? pred.s : (pred && !started ? pred.s : null);
   let body;
-  if (!started) {
+  if (wacht) {
+    body = `<div class="pl"><span class="nm">${esc(m.a)}</span></div><div class="pl"><span class="nm">${esc(m.b)}</span></div>
+      <div class="foot"><span>${p ? 'Opgeslagen: ' + p.join('-') : 'Niets ingevuld'}</span><span>Speeltijd volgt; dan kun je weer voorspellen</span></div>`;
+  } else if (!started) {
     const o = Poule.scoreOptions(rd.bo), n = (rd.bo + 1) / 2;
     const chip = x => `<button data-m="${m.id}" data-r="${rd.n}" data-s="${x.join('-')}" aria-pressed="${!!p && p[0] === x[0] && p[1] === x[1]}">${x.join('-')}</button>`;
     body = `<div class="pl"><span class="nm">${esc(m.a)}</span></div><div class="pl"><span class="nm">${esc(m.b)}</span></div>
@@ -384,7 +396,7 @@ function matchCard(rd, m, T, joker, jOpen) {
       <div class="g"><span>${esc(lastName(m.b))} wint</span><div class="row">${o.filter(x => x[1] === n).map(chip).join('')}</div></div></div>
       <div class="foot"><span>${p ? 'Opgeslagen: ' + p.join('-') : 'Nog invullen'}</span>
       ${c.joker ? `<button class="jk" data-j="${m.id}" data-r="${rd.n}" aria-pressed="${joker === m.id}"${jOpen ? '' : ' disabled'}>★ Joker</button>` : ''}
-      <span>${m.start ? 'Sluit ' + Poule.fmtTime(m.start) : 'Tijd volgt'}</span></div>`;
+      <span>${!m.start ? 'Tijd volgt' : m.voorlopig ? 'Tijd volgt · sluit uiterlijk ' + Poule.fmtTime(m.start) : 'Sluit ' + Poule.fmtTime(m.start)}</span></div>`;
   } else {
     const r = Poule.matchPoints(c, rd, m, pred, joker === m.id);
     const w = m.res ? Math.sign(m.res[0] - m.res[1]) : 0;
@@ -393,14 +405,14 @@ function matchCard(rd, m, T, joker, jOpen) {
       <div class="foot"><span>Jij: ${p ? p.join('-') : 'niets ingevuld'}${joker === m.id ? ' ★' : ''}</span>
       ${m.res ? `<span class="pts ${r.exact ? 'hit' : r.win ? 'part' : 'miss'}">+${nl(r.pts)} pnt</span>` : '<span>Bezig of nog geen uitslag</span>'}</div>`;
   }
-  const showOthers = c.showOthers === 'always' || started;
+  const showOthers = c.showOthers === 'always' || (started && !wacht);
   const others = showOthers ? Object.keys(c.members).filter(pid => pid !== ME.pid).map(pid => {
     const pr = (M.preds[pid] || {})[m.id];
     const s = pr && pr.t < m.start ? pr.s : (!started && pr ? pr.s : null);
     const ok = m.res && s && Math.sign(s[0] - s[1]) === Math.sign(m.res[0] - m.res[1]);
     return `<span class="${ok ? 'ok' : ''}">${esc(c.members[pid].name)} ${s ? s.join('-') : '–'}</span>`;
   }).join('') : '';
-  return `<article class="card"><div class="meta"><span>${esc(rd.name)}</span><span>${when(m.start)}</span></div>${body}${others ? `<div class="others">${others}</div>` : ''}</article>`;
+  return `<article class="card"><div class="meta"><span>${esc(rd.name)}</span><span>${m.voorlopig && !m.res ? 'tijd volgt' : when(m.start)}</span></div>${body}${others ? `<div class="others">${others}</div>` : ''}</article>`;
 }
 
 /* --- stand */
@@ -426,7 +438,7 @@ const ava = (pid, size) => { const l = look(pid); return figure(l.col, l.txt, si
 let trendMode = 'pts';
 function trendCard() {
   const tr = Poule.trend(M), pids = Object.keys(M.cfg.members);
-  if (tr.pts.length < 3) return `<div class="card sect"><h3>Verloop</h3><p class="note" style="margin:0">De grafiek verschijnt na de tweede gespeelde sessie.</p></div>`;
+  if (tr.pts.length < 3) return `<div class="card sect"><h3>Verloop</h3><p class="note" style="margin:0">De grafiek verschijnt na de tweede gespeelde sessie.</p>${tr.pts.length > 1 ? '<div class="btns sect"><button id="recapBtn">📸 Rondeoverzicht</button></div>' : ''}</div>`;
   const n = tr.pts.length, W = 360, H = 230, L = 30, R = 78, T = 12, B = 26;
   const val = (pid, i) => trendMode === 'pts' ? tr.series[pid][i] : Math.max(...pids.map(q => tr.series[q][i])) - tr.series[pid][i];
   const hi = Math.max(1, ...pids.map(pid => Math.max(...tr.series[pid].map((_, i) => val(pid, i)))));
@@ -452,15 +464,133 @@ function trendCard() {
     <g transform="translate(${W - R + 6},${e.y - 9})">${figure(l.col, l.txt, 18, l.plain).replace('<svg class="ava"', '<svg')}</g>
     <text x="${W - R + 27}" y="${e.y + 3.5}" font-size="10" font-weight="${e.pid === ME.pid ? 800 : 600}" fill="var(--ink)">${esc(String(M.cfg.members[e.pid].name).slice(0, 10))}</text>`; }).join('');
   return `<div class="card sect"><h3>Verloop</h3>
-    <div class="seg" role="group" aria-label="Weergave"><button data-tm="pts" aria-pressed="${trendMode === 'pts'}">Punten</button><button data-tm="gap" aria-pressed="${trendMode === 'gap'}">Achterstand op nr. 1</button></div>
+    <div class="btns" style="justify-content:space-between;align-items:center"><div class="seg" role="group" aria-label="Weergave"><button data-tm="pts" aria-pressed="${trendMode === 'pts'}">Punten</button><button data-tm="gap" aria-pressed="${trendMode === 'gap'}">Achterstand op nr. 1</button></div><button id="recapBtn">📸 Rondeoverzicht</button></div>
     <svg class="trend" viewBox="0 0 ${W} ${H}" role="img" aria-label="${trendMode === 'pts' ? 'Punten per deelnemer na elke sessie' : 'Achterstand op de koploper na elke sessie'}">${grid}${lines}${tags}${lab}</svg>
     <p class="note" style="margin:6px 0 0">${trendMode === 'pts' ? 'Totaal na elke sessie' : 'Hoeveel punten iemand achter de koploper stond, na elke sessie (bovenaan = koploper)'}. Je eigen lijn is het dikst. Kies je poppetje bij "Ik".</p></div>`;
 }
 document.addEventListener('click', e => {
+  if (e.target.closest('#recapBtn')) { openRecap(); return; }
   const b = e.target.closest('button[data-tm]');
   if (!b) return;
   trendMode = b.dataset.tm; render();
 });
+
+/* --- rondeoverzicht: één plaatje (1080×1350) om te delen of te screenshotten */
+const RC = { bg: '#141312', card: '#1f1d1b', ink: '#f4efe6', mute: '#a39d92', line: '#34312d', red: '#d01f2e', green: '#138a4b', gold: '#e0a106' };
+function mixHex(a, b, t) {
+  const p = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  const A = p(a), B = p(b);
+  return '#' + A.map((v, i) => Math.round(v * t + B[i] * (1 - t)).toString(16).padStart(2, '0')).join('');
+}
+/** Poppetje met vaste kleuren (een plaatje kent geen CSS-variabelen), als losse <svg> op (x,y). */
+function figAt(pid, x, y, size) {
+  const l = look(pid), col = l.col;
+  return `<svg x="${x}" y="${y}" width="${size}" height="${size}" viewBox="0 0 40 40">
+    <circle cx="20" cy="20" r="19" fill="${l.plain ? '#2b2926' : mixHex(col, RC.card, .22)}" stroke="${col}" stroke-width="1.5"/>
+    <path d="M8 36c0-8 5-12 12-12s12 4 12 12z" fill="${l.plain ? '#8d877b' : col}"/>
+    <circle cx="20" cy="15" r="6" fill="#e9c29f"/><path d="M14 13.5c1-4 11-4.5 12 0-2-1.6-9-1.8-12 0z" fill="#3a2a20"/>
+    <text x="20" y="34" text-anchor="middle" font-size="7.5" font-weight="800" fill="#fff" font-family="Arial,Helvetica,sans-serif">${esc(l.txt)}</text>
+    <path d="M29 26l7-7" stroke="#cfcfcf" stroke-width="1.6" stroke-linecap="round"/><path d="M35 18l2.5-1-1 2.5z" fill="${col}"/></svg>`;
+}
+const cut = (s, n) => { s = String(s); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
+const dag = t => new Date(t).toLocaleDateString('nl-NL', { timeZone: 'Europe/Amsterdam', day: 'numeric', month: 'short' }).replace('.', '');
+function recapSvg(rc) {
+  const W = 1080, H = 1350, F = 'font-family="Arial,Helvetica,sans-serif"';
+  let o = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><rect width="${W}" height="${H}" fill="${RC.bg}"/>`;
+  for (let i = 0; i < 27; i++) o += `<rect x="${i * 40}" y="0" width="40" height="14" fill="${i % 2 ? RC.green : RC.red}"/>`;
+  const af = rc.played < rc.total ? ` (${rc.played} van ${rc.total} gespeeld)` : '';
+  o += `<text x="70" y="96" ${F} font-size="30" font-weight="700" letter-spacing="4" fill="${RC.mute}">${esc(String(M.cfg.name || 'POULE').toUpperCase())}</text>
+    <text x="70" y="196" ${F} font-size="92" font-weight="800" fill="${RC.ink}">Na ${esc(rc.name.toLowerCase())}</text>
+    <text x="70" y="246" ${F} font-size="30" fill="${RC.mute}">${dag(rc.van)}${dag(rc.van) !== dag(rc.tot) ? ' – ' + dag(rc.tot) : ''} · ${rc.played} partijen${esc(af)}</text>`;
+  // podium: 2 - 1 - 3
+  const pod = [[1, 70, 150], [0, 390, 210], [2, 710, 115]];
+  for (const [i, x, ph] of pod) {
+    const r = rc.rows[i];
+    if (!r) continue;
+    const base = 750, top = base - ph, s = i === 0 ? 170 : 140, cx = x + 150;
+    o += `<rect x="${x}" y="${top}" width="300" height="${ph}" rx="18" fill="${RC.card}" stroke="${i === 0 ? RC.gold : RC.line}" stroke-width="${i === 0 ? 4 : 2}"/>
+      <text x="${cx}" y="${top + ph - 22}" text-anchor="middle" ${F} font-size="64" font-weight="800" fill="${i === 0 ? RC.gold : RC.line}">${r.pos}</text>
+      ${figAt(r.pid, cx - s / 2, top - s - 96, s)}
+      <text x="${cx}" y="${top - 56}" text-anchor="middle" ${F} font-size="36" font-weight="800" fill="${RC.ink}">${esc(cut(r.name, 14))}</text>
+      <text x="${cx}" y="${top - 18}" text-anchor="middle" ${F} font-size="25" fill="${RC.mute}"><tspan font-weight="800" fill="${RC.ink}">${nl(r.tot)}</tspan> pnt · +${nl(r.ronde)} deze ronde</text>
+      <text x="${cx}" y="${top + 50}" text-anchor="middle" ${F} font-size="26" fill="${RC.mute}">${r.wins} goed · ${r.exact} exact</text>`;
+  }
+  // grafiek
+  const tr = rc.trend, pids = Object.keys(M.cfg.members), n = tr.pts.length;
+  const cx0 = 70, cy0 = 780, cw = 940, ch = 280, L = cx0 + 60, R = cx0 + cw - 230, T = cy0 + 70, B = cy0 + ch - 40;
+  o += `<rect x="${cx0}" y="${cy0}" width="${cw}" height="${ch}" rx="18" fill="${RC.card}"/><text x="${cx0 + 30}" y="${cy0 + 48}" ${F} font-size="30" font-weight="800" fill="${RC.ink}">Verloop</text>`;
+  if (n >= 2) {
+    const hi = Math.max(1, ...pids.map(p => Math.max(...tr.series[p])));
+    const X = i => L + (R - L) * i / (n - 1), Y = v => B - (B - T) * v / hi;
+    const step = hi > 400 ? 100 : hi > 200 ? 50 : hi > 80 ? 20 : hi > 40 ? 10 : 5;
+    for (let v = 0; v <= hi; v += step) o += `<line x1="${L}" x2="${R}" y1="${Y(v)}" y2="${Y(v)}" stroke="${RC.line}" stroke-width="2"/><text x="${L - 12}" y="${Y(v) + 9}" text-anchor="end" ${F} font-size="24" fill="${RC.mute}">${v}</text>`;
+    const ord = pids.slice().sort((a, b) => tr.series[a][n - 1] - tr.series[b][n - 1]);
+    for (const p of ord) o += `<polyline fill="none" stroke="${look(p).col}" stroke-width="${p === rc.rows[0].pid ? 7 : 4.5}" stroke-linejoin="round" stroke-linecap="round" points="${tr.series[p].map((v, i) => X(i).toFixed(1) + ',' + Y(v).toFixed(1)).join(' ')}"/>`;
+    const ends = pids.map(p => ({ p, v: tr.series[p][n - 1], y: Y(tr.series[p][n - 1]) })).sort((a, b) => a.y - b.y);
+    for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 40) ends[i].y = ends[i - 1].y + 40;
+    const over = ends.length ? ends[ends.length - 1].y - (cy0 + ch - 22) : 0;
+    if (over > 0) ends.forEach(e => { e.y -= over; });
+    for (const e of ends) o += `<line x1="${X(n - 1)}" y1="${Y(e.v)}" x2="${R + 14}" y2="${e.y}" stroke="${look(e.p).col}" stroke-width="2" opacity=".7"/>${figAt(e.p, R + 16, e.y - 18, 36)}
+      <text x="${R + 60}" y="${e.y + 9}" ${F} font-size="25" font-weight="700" fill="${RC.ink}">${esc(cut(M.cfg.members[e.p].name, 10))}</text>`;
+  }
+  // hoogtepunten
+  const hl = [];
+  if (rc.bestSessie) hl.push(['Beste sessie', rc.bestSessie.pid, rc.bestSessie.name, '+' + nl(rc.bestSessie.pts) + ' pnt · ' + Poule.fmtTime(rc.bestSessie.t).replace(/^\w+ /, '')]);
+  if (rc.meesteExact) hl.push(['Meeste exact', rc.meesteExact.pid, rc.meesteExact.name, rc.meesteExact.n + '× precies goed']);
+  if (rc.stijger) hl.push(['Grootste stijger', rc.stijger.pid, rc.stijger.name, 'van #' + rc.stijger.van + ' naar #' + rc.stijger.naar]);
+  else if (rc.rondeScore) hl.push(['Meeste punten', rc.rondeScore.pid, rc.rondeScore.name, '+' + nl(rc.rondeScore.pts) + ' deze ronde']);
+  hl.slice(0, 3).forEach(([lab, pid, name, val], i) => {
+    const x = 70 + i * 320, y = 1090;
+    o += `<rect x="${x}" y="${y}" width="300" height="150" rx="18" fill="${RC.card}"/>${figAt(pid, x + 20, y + 20, 56)}
+      <text x="${x + 90}" y="${y + 44}" ${F} font-size="23" fill="${RC.mute}">${lab}</text>
+      <text x="${x + 90}" y="${y + 78}" ${F} font-size="30" font-weight="800" fill="${RC.ink}">${esc(cut(name, 11))}</text>
+      <text x="${x + 22}" y="${y + 126}" ${F} font-size="25" fill="${RC.ink}">${esc(val)}</text>`;
+  });
+  // de rest van de stand
+  const rest = rc.rows.slice(3).map(r => `${r.pos}. ${cut(r.name, 12)} ${nl(r.tot)}`);
+  if (rest.length) {
+    const lines = [];
+    let cur = '';
+    for (const t of rest) { if ((cur + '   ' + t).length > 58) { lines.push(cur); cur = t; } else cur = cur ? cur + '   ·   ' + t : t; }
+    if (cur) lines.push(cur);
+    lines.slice(0, 2).forEach((t, i) => { o += `<text x="70" y="${1282 + i * 34}" ${F} font-size="26" fill="${RC.mute}">${esc(t)}</text>`; });
+  }
+  o += `<text x="${W - 70}" y="${H - 24}" text-anchor="end" ${F} font-size="20" fill="${RC.line}">poule-app</text></svg>`;
+  return o;
+}
+function openRecap(n) {
+  const rondes = Object.values(M.rounds).filter(rd => (rd.matches || []).some(m => m.res)).map(rd => rd.n).sort((a, b) => a - b);
+  if (!rondes.length) { toast('Nog geen gespeelde partijen'); return; }
+  if (!n) { const vol = rondes.filter(k => (M.rounds[k].matches || []).every(m => m.res)); n = vol.length ? vol[vol.length - 1] : rondes[rondes.length - 1]; }
+  const rc = Poule.recap(M, n);
+  const svg = recapSvg(rc);
+  const inApp = !!window.PouleApp;
+  const canShare = !!(navigator.canShare && navigator.share);
+  let ov = $('recap');
+  if (!ov) { ov = document.createElement('div'); ov.id = 'recap'; document.body.appendChild(ov); }
+  ov.innerHTML = `<div class="rc-in" role="dialog" aria-label="Rondeoverzicht">
+    <div class="seg rc-r">${rondes.map(k => `<button data-rc="${k}" aria-pressed="${k === n}">${esc(M.rounds[k].name)}</button>`).join('')}</div>
+    <div class="rc-img">${svg}</div>
+    <p class="note">${inApp ? 'Maak een screenshot en deel hem in de groep.' : canShare ? 'Deel het plaatje meteen in de groep, of maak een screenshot.' : 'Sla het plaatje op en deel het, of maak een screenshot.'}</p>
+    <div class="btns">${inApp ? '' : `<button class="primary" id="rcShare">${canShare ? 'Delen' : 'Opslaan als plaatje'}</button>`}<button id="rcClose">Sluiten</button></div></div>`;
+  ov.hidden = false;
+  ov.querySelectorAll('[data-rc]').forEach(b => b.addEventListener('click', () => openRecap(+b.dataset.rc)));
+  $('rcClose').addEventListener('click', () => { ov.hidden = true; });
+  const sh = $('rcShare');
+  if (sh) sh.addEventListener('click', async () => {
+    try {
+      const img = new Image();
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+      await img.decode();
+      const cv = document.createElement('canvas'); cv.width = 1080; cv.height = 1350;
+      cv.getContext('2d').drawImage(img, 0, 0);
+      const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
+      const file = new File([blob], `poule-${rc.name.toLowerCase().replace(/\s+/g, '-')}.png`, { type: 'image/png' });
+      if (canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file], title: (M.cfg.name || 'Poule') + ' – na ' + rc.name.toLowerCase() });
+      else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+    } catch (e) { if (e && e.name !== 'AbortError') toast('Delen lukte niet; maak een screenshot'); }
+  });
+}
 
 function vStand(st) {
   const c = M.cfg, max = Math.max(...st.rows.map(r => r.t), 1);
