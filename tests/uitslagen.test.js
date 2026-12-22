@@ -166,3 +166,12 @@ test('nieuwe schrijfwijze op Wikipedia: {{PDCFlag|Naam|avg=|b=1}}, ook met een l
   ]);
   assert.strictEqual(s[0].start, Date.UTC(2026, 11, 18, 12, 30));
 });
+
+test('meeste 180s lezen (dartsuk-tabel)', () => {
+  const html = `<h2>Best match averages at the Worlds</h2><table><tr><td>1</td><td><a href='x'>Michael Smith</a></td><td><b>105.98</b></td><td>x</td></tr></table>
+  <h2>Most 180s at the Worlds</h2><h3>2027 leaders</h3><div class='tw'><table class='tbl wide'><thead><tr><th>#</th><th>Player</th><th>180s</th><th>Matches counted</th><th>Most in a match</th></tr></thead><tbody>
+  <tr><td>1</td><td><a class='' href='../players/kevin-doets/'>Kevin Doets</a></td><td><b>17</b></td><td>2</td><td>13</td></tr>
+  <tr><td>2</td><td><a class='' href='../players/x/'>William O&#039;Connor</a></td><td><b>14</b></td><td>2</td><td>8</td></tr></tbody></table></div>`;
+  assert.deepStrictEqual(U.lees180(html), [{ naam: 'Kevin Doets', n: 17, partijen: 2 }, { naam: "William O'Connor", n: 14, partijen: 2 }]);
+  assert.deepStrictEqual(U.lees180('<p>niets</p>'), []);
+});

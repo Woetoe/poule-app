@@ -517,7 +517,7 @@ function recapSvg(rc) {
   }
   // grafiek
   const tr = rc.trend, pids = Object.keys(M.cfg.members), n = tr.pts.length;
-  const cx0 = 70, cy0 = 780, cw = 940, ch = 280, L = cx0 + 60, R = cx0 + cw - 230, T = cy0 + 70, B = cy0 + ch - 40;
+  const cx0 = 70, cy0 = 780, cw = 940, ch = M.stats180 ? 222 : 280, L = cx0 + 60, R = cx0 + cw - 230, T = cy0 + 70, B = cy0 + ch - 40;
   o += `<rect x="${cx0}" y="${cy0}" width="${cw}" height="${ch}" rx="18" fill="${RC.card}"/><text x="${cx0 + 30}" y="${cy0 + 48}" ${F} font-size="30" font-weight="800" fill="${RC.ink}">Verloop</text>`;
   if (n >= 2) {
     const hi = Math.max(1, ...pids.map(p => Math.max(...tr.series[p])));
@@ -532,6 +532,13 @@ function recapSvg(rc) {
     if (over > 0) ends.forEach(e => { e.y -= over; });
     for (const e of ends) o += `<line x1="${X(n - 1)}" y1="${Y(e.v)}" x2="${R + 14}" y2="${e.y}" stroke="${look(e.p).col}" stroke-width="2" opacity=".7"/>${figAt(e.p, R + 16, e.y - 18, 36)}
       <text x="${R + 60}" y="${e.y + 9}" ${F} font-size="25" font-weight="700" fill="${RC.ink}">${esc(cut(M.cfg.members[e.p].name, 10))}</text>`;
+  }
+  // meeste 180's van het toernooi (tot nu toe)
+  if (M.stats180) {
+    const top3 = M.stats180.lijst.slice(0, 3);
+    o += `<rect x="70" y="1018" width="940" height="56" rx="16" fill="${RC.card}"/>
+      <text x="94" y="1055" ${F} font-size="24" fill="${RC.mute}">180's toernooi</text>
+      <text x="1000" y="1055" text-anchor="end" ${F} font-size="24" fill="${RC.ink}">${top3.map((x, i) => `<tspan font-weight="800" fill="${RC.gold}">${i + 1}.</tspan> ${esc(cut(x.naam.split(' ').slice(-1)[0] === x.naam ? x.naam : x.naam.replace(/^(\S)\S*\s+/, '$1. '), 15))} <tspan font-weight="800">${x.n}</tspan>`).join('<tspan fill="' + RC.mute + '">  ·  </tspan>')}</text>`;
   }
   // hoogtepunten
   const hl = [];
@@ -633,6 +640,7 @@ function vBonus() {
     return `<article class="card q"><div class="meta"><span>${q.rule === 'Dichtstbij' ? 'dichtstbij wint' : esc(q.type)}</span>${chip}</div>
       <h3>${esc(q.q)}</h3>${ctl}${done ? `<p class="okm">Uitkomst: ${esc(nl(q.out))}</p>` : ''}
       ${all ? `<div class="others">${all}</div>` : ''}
+      ${q.id === 'meeste180' && M.stats180 ? `<p class="note" style="margin:8px 0 0">Tussenstand: ${M.stats180.lijst.slice(0, 3).map((x, k) => `${k + 1}. <b>${esc(x.naam)}</b> ${x.n}`).join(' · ')} <small>(bron: dartsuk.co.uk)</small></p>` : ''}
       <div class="foot"><span>${esc(q.note || '')}</span><span>${closed ? 'Gesloten' : 'Sluit ' + Poule.fmtTime(q.close)}</span></div></article>`;
   }).join('')}</div>`;
 }

@@ -26,6 +26,7 @@ const TOERNOOI = {
   naam: 'WK Darts 2026/27',
   wiki: '2027 PDC World Darts Championship',
   flashscore: 'https://www.flashscore.com/darts/world/pdc-world-championship/results/',
+  stats180: 'https://dartsuk.co.uk/world-darts-championship-2027-stats/', // meeste 180's per speler (geen account nodig)
   jaar: 2026,            // het jaar waarin het toernooi begint (januari = jaar + 1)
   van: Date.UTC(2026, 11, 1), tot: Date.UTC(2027, 0, 5)
 };
@@ -39,11 +40,37 @@ async function haal(url, ua) {
   if (!r.ok) throw new Error(url + ' gaf ' + r.status);
   return r.text();
 }
+/**
+ * Meeste 180's van het toernooi, uit de tabel "Most 180s at the Worlds › 2027 leaders" op dartsuk.co.uk.
+ * Geeft [{naam, n, partijen}] (hoogstens 10) of [] als de tabel er niet (meer) zo uitziet.
+ */
+function lees180(html) {
+  const s = String(html || '');
+  const i = s.search(/Most 180s at the Worlds\s*<\/h2>/i);
+  if (i < 0) return [];
+  const t = s.slice(i, s.indexOf('</table>', i));
+  const out = [];
+  for (const m of t.matchAll(/<tr>\s*<td>\s*\d+\s*<\/td>\s*<td>(?:<a[^>]*>)?([^<]+)(?:<\/a>)?<\/td>\s*<td>(?:<b>)?\s*(\d+)\s*(?:<\/b>)?<\/td>\s*<td>\s*(\d+)\s*<\/td>/g)) {
+    const naam = m[1].replace(/&#0?39;|&apos;/g, "'").replace(/&amp;/g, '&').trim();
+    if (naam) out.push({ naam, n: +m[2], partijen: +m[3] });
+  }
+  return out.slice(0, 10);
+}
 async function ophalen(T, vorige) {
   const wiki = await haal('https://en.wikipedia.org/w/index.php?action=raw&title=' + encodeURIComponent(T.wiki.replace(/ /g, '_')), UA);
   let fsHtml = '', fsFout = null;
   try { fsHtml = await haal(T.flashscore, BROWSER); } catch (e) { fsFout = String(e.message || e); }
-  return bouw(T, wiki, fsHtml, vorige, fsFout);
+  const uit = bouw(T, wiki, fsHtml, vorige, fsFout);
+  // 180's: hooguit elk half uur ophalen; lukt het niet, dan blijft de vorige lijst staan
+  const oud = vorige && vorige.stats180;
+  if (T.stats180 && (!oud || Date.now() - (oud.opgehaald || 0) > 30 * 60000)) {
+    try {
+      const lijst = lees180(await haal(T.stats180, BROWSER));
+      if (lijst.length) uit.stats180 = { lijst, bron: T.stats180, opgehaald: Date.now() };
+      else if (oud) uit.stats180 = oud;
+    } catch (e) { if (oud) uit.stats180 = oud; }
+  } else if (oud) uit.stats180 = oud;
+  return uit;
 }
 function bouw(T, wiki, fsHtml, vorige, fsFout) {
   const schema = leesSchema(wiki, T.jaar), loting = leesLoting(wiki), fs = leesFlashscore(fsHtml);
@@ -54,9 +81,13 @@ function bouw(T, wiki, fsHtml, vorige, fsFout) {
   };
 }
 /** Zelfde inhoud? (zonder tijdstempel) */
-const zelfde = (x, y) => !!x && !!y && JSON.stringify(Object.assign({}, x, { bijgewerkt: 0 })) === JSON.stringify(Object.assign({}, y, { bijgewerkt: 0 }));
+const zelfde = (x, y) => {
+  if (!x || !y) return false;
+  const zonder = o => { const c = Object.assign({}, o, { bijgewerkt: 0 }); if (c.stats180) c.stats180 = Object.assign({}, c.stats180, { opgehaald: 0 }); return JSON.stringify(c); };
+  return zonder(x) === zonder(y);
+};
 
-module.exports = { TOERNOOI, leesSchema, leesLoting, leesFlashscore, samenvoegen, bouw, zelfdeSpeler, zelfdePartij, geldig, zelfde };
+module.exports = { TOERNOOI, lees180, leesSchema, leesLoting, leesFlashscore, samenvoegen, bouw, zelfdeSpeler, zelfdePartij, geldig, zelfde };
 
 if (require.main === module) {
   (async () => {
