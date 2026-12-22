@@ -11,6 +11,15 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           mkdir -p uit
+          BUA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
           curl -sL -m 30 -A "PouleApp/1.0 (https://github.com/Woetoe/poule-app)" -o uit/wiki.txt "https://en.wikipedia.org/w/index.php?title=2027_PDC_World_Darts_Championship&action=raw"
+          curl -sL -m 30 -A "$BUA" -o uit/fs.html "https://www.flashscore.com/darts/world/pdc-world-championship/results/"
+          ID=$(grep -o '~AA÷[A-Za-z0-9]*¬[^~]*AB÷3' uit/fs.html | head -1 | sed 's/~AA÷\([A-Za-z0-9]*\)¬.*/\1/')
+          echo "id=$ID" > uit/status.txt
+          for host in d.flashscore.com global.flashscore.ninja/2 local-global.flashscore.ninja/2; do
+            f="uit/st_$(echo $host | tr '/.' '__').txt"
+            code=$(curl -sL -m 30 -A "$BUA" -H "x-fsign: SW9D1eZo" -H "Referer: https://www.flashscore.com/" -o "$f" -w "%{http_code}" "https://$host/x/feed/df_st_1_$ID")
+            echo "$host $code $(wc -c < $f)" >> uit/status.txt
+          done
           git config user.name "Verkenning"; git config user.email "actions@users.noreply.github.com"
-          git add -f uit; git commit -q -m "Verkenning: pagina"; git push -q origin HEAD:verkenning2
+          git add -f uit; git commit -q -m "Verkenning: 180s"; git push -q origin HEAD:verkenning2
