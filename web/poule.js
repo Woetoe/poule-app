@@ -710,7 +710,7 @@
 
   /** In load(): bron ophalen en samenvoegen. Zet M.feed (status), M.feedChanged (rondes) en M.vrgChanged. */
   async function applyFeed(M) {
-    M.feed = null; M.feedChanged = []; M.vrgChanged = false;
+    M.feed = null; M.feedChanged = []; M.vrgChanged = false; M.stats180 = null;
     if (!M.cfg || M.cfg.kind !== 'darts' || M.cfg.auto === false) return;
     const id = M.cfg.feed || DEFAULT_FEED;
     const [bron, wiki] = await Promise.all([getFeed(id), getWiki(id)]);
@@ -719,6 +719,7 @@
     const r = await mergeFeed(M.rounds, feed);
     M.rounds = r.rounds; M.feedChanged = r.changed;
     M.feed = { at: feed.bijgewerkt || null, naam: feed.naam || '', bron: feed.bron || {}, wiki: !!feed.wiki };
+    M.stats180 = feed.stats180 && Array.isArray(feed.stats180.lijst) && feed.stats180.lijst.length ? feed.stats180 : null;
     // bonusvraag wereldkampioen vanzelf invullen zodra de finale gespeeld is
     const fin = (M.rounds[7] && M.rounds[7].matches || []).find(m => m.res);
     const q = M.questions.find(x => x.id === 'kampioen');
