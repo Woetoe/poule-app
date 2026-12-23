@@ -254,8 +254,11 @@
     // Latere rondes staan pas met namen in het speelschema als de PDC de volgorde bekendmaakt.
     // Paren die al vaststaan (loting/bracket) komen er alvast bij, met als start de eerste sessie van die ronde.
     const rondeStart = schema.rondeStart || {};
-    const inSchema = new Set(schema.map(x => x.n + '|' + paar(x.a, x.b)));
-    const extra = (loting.paren || []).filter(x => x.n > 1 && rondeStart[x.n] && !inSchema.has(x.n + '|' + paar(x.a, x.b)))
+    // vergelijken op achternaam: de loting en het schema schrijven voornamen soms anders ("Robert Owen" / "Rob Owen")
+    const achter = n => { const w = norm(n).split(' '), i = w.findIndex((t, j) => j > 0 && /^(van|de|den|der|von|da|di|du|la|le)$/.test(t)); return (i > 0 ? w.slice(i) : w.slice(-1)).join(' '); };
+    const paarA = (a, b) => [achter(a), achter(b)].sort().join('|');
+    const inSchema = new Set(schema.map(x => x.n + '|' + paarA(x.a, x.b)));
+    const extra = (loting.paren || []).filter(x => x.n > 1 && rondeStart[x.n] && !inSchema.has(x.n + '|' + paarA(x.a, x.b)))
       .map(x => ({ nr: 1000 + x.n * 100 + x.pos, n: x.n, a: x.a, b: x.b, res: null, start: rondeStart[x.n], voorlopig: true }));
     const rij = schema.concat(extra).sort((x, y) => x.n - y.n || x.nr - y.nr);
     for (const s of rij) {

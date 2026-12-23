@@ -670,12 +670,17 @@
         const dir = samePair(twin, m.a, m.b);
         if (!twin.res && m.res) { twin.res = dir === 'om' ? [m.res[1], m.res[0]] : m.res.slice(); twin.auto = true; }
         if (!twin.start && m.start) { twin.start = m.start; twin.autoT = true; }
+        if (twin.voorlopig && !m.voorlopig && m.start && !twin.handT) { twin.start = m.start; twin.autoT = true; delete twin.voorlopig; }
         if (!twin.pos && m.pos) twin.pos = m.pos;
         changed.add(rd.n);
       }
       if (rd.matches) rd.matches = keep;
     }
-    for (const f of (feed && feed.partijen) || []) {
+    // Staat dezelfde partij er zowel met een echte tijd als voorlopig in (andere schrijfwijze van een naam),
+    // dan telt alleen die met de echte tijd.
+    const lijst = ((feed && feed.partijen) || []).filter(f => !f.voorlopig ||
+      !((feed && feed.partijen) || []).some(g => g !== f && !g.voorlopig && g.n === f.n && samePair(g, f.a, f.b)));
+    for (const f of lijst) {
       const def = ROUNDS[f.n - 1];
       if (!def || !f.a || !f.b) continue;
       const rd = rounds[f.n] = rounds[f.n] || { n: f.n, name: def.name, bo: def.bo, matches: [] };
