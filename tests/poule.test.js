@@ -401,3 +401,17 @@ test('tijd volgt: voorlopige starttijd wordt de echte zodra die bekend is', asyn
   const c = Poule.combine({ partijen: [{ n: 2, pos: 1, a: 'Luke Littler', b: 'Adam Sevada', start: t0, voorlopig: true }] }, [{ n: 2, pos: 1, a: 'Luke Littler', b: 'Adam Sevada', start: echt }]);
   assert.deepStrictEqual([c.partijen[0].start, !!c.partijen[0].voorlopig], [echt, false]);
 });
+
+test('zelfde partij voorlopig (Robert Owen) en met echte tijd (Rob Owen): echte tijd wint', async () => {
+  const zo = Date.UTC(2026, 11, 20, 12, 30), di = Date.UTC(2026, 11, 22, 19, 0);
+  const id = await Poule.matchId(2, 'Ross Smith', 'Robert Owen');
+  const rounds = { 2: { n: 2, name: 'Ronde 2', bo: 5, matches: [{ id, a: 'Ross Smith', b: 'Robert Owen', start: zo, res: null, pos: 22, voorlopig: true, autoT: true }] } };
+  const feed = { partijen: [
+    { n: 2, nr: 88, pos: 22, a: 'Ross Smith', b: 'Rob Owen', start: di, res: null },
+    { n: 2, nr: 1222, pos: 22, a: 'Ross Smith', b: 'Robert Owen', start: zo, res: null, voorlopig: true }
+  ] };
+  const r = await Poule.mergeFeed(rounds, feed);
+  const ms = r.rounds[2].matches;
+  assert.strictEqual(ms.length, 1);
+  assert.deepStrictEqual([ms[0].id, ms[0].start, !!ms[0].voorlopig], [id, di, false], 'zelfde partij (voorspellingen blijven), echte tijd');
+});
