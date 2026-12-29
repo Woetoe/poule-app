@@ -367,9 +367,10 @@ function vPredict() {
     return;
   }
   const c = M.cfg, T = now();
-  // eerst de ronde die nu loopt of als eerste komt
-  const open = rs.find(r => r.matches.some(m => !m.res)) || rs[rs.length - 1];
-  const order = [open, ...rs.filter(r => r !== open)];
+  // eerst de rondes die nog lopen of nog komen (op volgorde), daarna de afgelopen rondes (nieuwste eerst)
+  const bezig = rs.filter(r => r.matches.some(m => !m.res)).sort((a, b) => a.n - b.n);
+  const klaar = rs.filter(r => !bezig.includes(r)).sort((a, b) => b.n - a.n);
+  const order = bezig.length ? [...bezig, ...klaar] : klaar;
   $('main').innerHTML = order.map(rd => {
     const jm = Poule.jokerOf(M, ME.pid, rd), rStart = Poule.roundStart(rd), jOpen = c.joker && T < rStart;
     const myJ = ((M.jokers[ME.pid] || {})[String(rd.n)] || {}).m;
