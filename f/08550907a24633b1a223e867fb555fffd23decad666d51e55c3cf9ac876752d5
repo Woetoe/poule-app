@@ -490,6 +490,72 @@
       trend: tr };
   }
 
+  /**
+   * Potentie: hoeveel punten iemand nog maximaal kan halen, en of hij de poule nog kan winnen.
+   * - Partijen zonder uitslag: volle punten (winnaar + exact, × factor) als de voorspelling er al staat of nog kan;
+   *   dicht zonder voorspelling = 0. Partijen die nog niet bestaan (latere rondes) tellen voor iedereen mee.
+   * - Joker: ×2 op de jokerpartij, of één keer extra per ronde waarvan de joker nog gekozen kan worden.
+   * - Bonusvragen zonder uitkomst: kampioen telt alleen als die speler nog in het toernooi zit; meeste 180's alleen
+   *   als die speler nog meedoet of nu (gedeeld) bovenaan staat; andere vragen tellen volledig.
+   * Geeft { rows: {pid: {max, nog, bonus: [{id, q, a, max, kans}], race}}, leider }.
+   */
+  function potential(M, now) {
+    const cfg = M.cfg, pids = Object.keys(cfg.members || {}), T = now || Date.now();
+    const st = standings(M), cur = {};
+    st.rows.forEach(r => { cur[r.pid] = r.t; });
+    const leider = Math.max(0, ...st.rows.map(r => r.t));
+    const pts = cfg.pts || {}, full = n => ((Number(pts.win) || 0) + (Number(pts.exact) || 0)) * factorOf(cfg, n);
+    const EXPECT = [64, 32, 16, 8, 4, 2, 1];
+    // wie is er uit? (verloren in een gespeelde partij)
+    const spelers = new Set(), uit = new Set();
+    for (const rd of Object.values(M.rounds)) for (const m of rd.matches || []) {
+      spelers.add(m.a); spelers.add(m.b);
+      if (m.res) uit.add(norm(m.res[0] > m.res[1] ? m.b : m.a));
+    }
+    const vind = a => [...spelers].filter(p => textMatch(a, p));
+    const nogErin = a => vind(a).some(p => !uit.has(norm(p)));
+    const rows = {};
+    for (const pid of pids) {
+      let nog = 0;
+      for (let n = 1; n <= 7; n++) {
+        const rd = M.rounds[n] || { n, matches: [] };
+        const ms = rd.matches || [];
+        const open = ms.filter(m => !m.res);
+        const kan = m => { const p = (M.preds[pid] || {})[m.id]; return (p && p.t < (m.start || Infinity)) || !m.start || T < m.start || m.voorlopig; };
+        const vals = open.filter(kan).map(() => full(n));
+        const missing = Math.max(0, EXPECT[n - 1] - ms.length);
+        for (let i = 0; i < missing; i++) vals.push(full(n));
+        nog += vals.reduce((a, b) => a + b, 0);
+        if (cfg.joker && vals.length) {
+          const jm = jokerOf(M, pid, rd);
+          if (jm) { const m = open.find(x => x.id === jm); if (m && kan(m)) nog += full(n); }
+          else if (T < roundStart(rd)) nog += full(n); // joker nog te kiezen
+        }
+      }
+      const bonus = [];
+      for (const q of M.questions) {
+        if (q.out !== '' && q.out != null) continue;
+        const ans = (M.bonus[pid] || {})[q.id];
+        const geldig = ans && ans.a !== '' && ans.a != null && ans.t < q.close;
+        const kanNog = !geldig && T < q.close;
+        let kans = geldig || kanNog;
+        if (geldig && q.id === 'kampioen') kans = nogErin(ans.a);
+        if (geldig && q.id === 'meeste180') {
+          const lijst = (M.stats180 && M.stats180.lijst) || [];
+          const top = Math.max(0, ...lijst.map(x => x.n));
+          const mijn = lijst.find(x => textMatch(ans.a, x.naam));
+          kans = nogErin(ans.a) || (!!mijn && mijn.n >= top) || (!lijst.length && vind(ans.a).length > 0);
+        }
+        if (kans) nog += q.max || 0;
+        bonus.push({ id: q.id, q: q.q, a: geldig ? ans.a : '', max: q.max || 0, kans, open: T < q.close });
+      }
+      nog = Math.round(nog * 100) / 100;
+      const max = Math.round(((cur[pid] || 0) + nog) * 100) / 100;
+      rows[pid] = { nog, max, bonus, race: max >= leider };
+    }
+    return { rows, leider };
+  }
+
   function standings(M) {
     const cfg = M.cfg;
     const rows = Object.keys(cfg.members || {}).map(pid => {
@@ -756,7 +822,7 @@
   const api = {
     DEFAULT_DB, FEED_BASE, DEFAULT_FEED, ROUNDS, getFeed, getWiki, combine, mergeFeed, applyFeed, samePair, setEnv: e => Object.assign(env, e), cleanCode, derive, me, loginCode, useLoginCode,
     myPoules, remember, forget, known, put, del, fetchAll, build, load, create, join, defaultCfg, defaultQuestions,
-    amsToEpoch, fmtTime, matchPoints, jokerOf, bonusPoints, standings, trend, recap, SHIRTS, roundStart, factorOf, matchId, parseScore,
+    amsToEpoch, fmtTime, matchPoints, jokerOf, bonusPoints, standings, potential, trend, recap, SHIRTS, roundStart, factorOf, matchId, parseScore,
     scoreOptions, norm, numv, textMatch, samePub, pubOf, advance, winnerOf, amsLocal, fromAmsLocal
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
