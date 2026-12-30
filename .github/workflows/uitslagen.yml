@@ -22,7 +22,7 @@ concurrency:
 jobs:
   ophalen:
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 345
     steps:
       - uses: actions/checkout@v4
 
@@ -36,7 +36,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for ronde in $(seq 1 34); do
+          begin=$(date +%s)
+          for ronde in $(seq 1 40); do
+            # ruim binnen de tijdslimiet van de job stoppen (anders telt GitHub de run als mislukt)
+            if [ $(( $(date +%s) - begin )) -gt $(( 320 * 60 )) ]; then echo "Tijd om; de volgende run neemt het over."; break; fi
             rm -rf uit vorige.json; mkdir -p uit
             if git fetch -q --depth 1 origin uitslagen 2>/dev/null; then
               git show FETCH_HEAD:wk-darts-2027.json > vorige.json 2>/dev/null || rm -f vorige.json
@@ -58,5 +61,5 @@ jobs:
             else
               echo "::warning::Ophalen mislukt (ronde $ronde), straks opnieuw."
             fi
-            [ "$ronde" -lt 34 ] && sleep 600
+            sleep 600
           done
