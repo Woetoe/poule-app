@@ -415,3 +415,33 @@ test('zelfde partij voorlopig (Robert Owen) en met echte tijd (Rob Owen): echte 
   assert.strictEqual(ms.length, 1);
   assert.deepStrictEqual([ms[0].id, ms[0].start, !!ms[0].voorlopig], [id, di, false], 'zelfde partij (voorspellingen blijven), echte tijd');
 });
+
+test('potentie: open partijen, latere rondes, kampioen nog in het toernooi of niet', async () => {
+  as('wouter');
+  const code = await Poule.create({ name: 'Pot' }, 'Wouter');
+  let { P, M } = await Poule.load(code);
+  const me = (await Poule.me()).pid;
+  // bonusvragen nu dicht, met antwoorden vooraf
+  const close = Date.now() + 60000;
+  await Poule.put(P, 'vrg/main', { list: M.questions.map(q => Object.assign({}, q, { close })) });
+  await Poule.put(P, 'bon/' + me + '-kampioen', { a: 'Littler' });
+  await Poule.put(P, 'bon/' + me + '-meeste180', { a: 'Doets' });
+  const t = Date.now() + 3600000;
+  const fin = await Poule.matchId(6, 'Luke Littler', 'Kevin Doets');
+  await Poule.put(P, 'rnd/6', { n: 6, name: 'Halve finale', bo: 11, matches: [{ id: fin, a: 'Luke Littler', b: 'Kevin Doets', start: t, res: [6, 2] }] });
+  ({ M } = await Poule.load(code));
+  const pot = Poule.potential(M, close + 1000);
+  const r = pot.rows[me];
+  const kamp = r.bonus.find(b => b.id === 'kampioen'), d180 = r.bonus.find(b => b.id === 'meeste180');
+  assert.strictEqual(kamp.kans, true, 'Littler zit nog in het toernooi');
+  assert.strictEqual(d180.kans, true, 'zonder 180-lijst: speler bestaat → nog mogelijk');
+  // Doets is uit; met een 180-lijst waar hij niet bovenaan staat: geen kans meer
+  M.stats180 = { lijst: [{ naam: 'Luke Littler', n: 40 }, { naam: 'Kevin Doets', n: 30 }] };
+  const r2 = Poule.potential(M, close + 1000).rows[me];
+  assert.strictEqual(r2.bonus.find(b => b.id === 'meeste180').kans, false);
+  // halve finale is gespeeld (geen potentie), finale komt nog (telt mee voor iedereen), bonusvragen tellen mee
+  const full7 = (M.cfg.pts.win + M.cfg.pts.exact) * Poule.factorOf(M.cfg, 7);
+  assert.ok(r.nog >= full7 + 25, 'finale + beide bonusvragen');
+  assert.strictEqual(r2.nog, r.nog - 10, 'zonder kans op de 180-vraag: 10 minder');
+  assert.ok(r.race);
+});

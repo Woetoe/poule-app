@@ -98,6 +98,11 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .rowl .val{font:900 30px "Big Shoulders Display",sans-serif;text-align:right;white-space:nowrap;line-height:1}
 .rowl .who{display:flex;align-items:center;gap:9px}.rowl .who small{margin-top:1px}
 .rowl small.hits{color:var(--ink);margin-top:4px}
+.rowl small.pot{margin-top:2px}
+.race{font-weight:700}.race.in{color:#138a4b}.race.out{color:var(--mute);text-decoration:line-through}
+.chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
+.chip{font-size:12px;padding:1px 7px;border-radius:999px;border:1px solid var(--line);white-space:nowrap}
+.chip.ok{border-color:#138a4b;color:#138a4b}.chip.out{color:var(--mute);text-decoration:line-through}
 .ava{flex:none;display:block}
 .trend{width:100%;height:auto;display:block;margin-top:8px}
 #recap{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.82);overflow:auto;padding:14px}
@@ -607,8 +612,11 @@ function vStand(st) {
   const c = M.cfg, max = Math.max(...st.rows.map(r => r.t), 1);
   const nb = M.questions.reduce((s, q) => s + (q.max || 0), 0);
   const gespeeld = Object.values(M.rounds).reduce((a, rd) => a + (rd.matches || []).filter(m => m.res).length, 0);
-  $('main').innerHTML = `<div class="cols"><div><h2>Stand</h2><p class="lead">P = partijen, B = bonusvragen${st.rows.some(r => r.x) ? ', gekregen = punten van de beheerder (bijv. bij later instappen)' : ''}. ${c.tiebreak === 'exact' ? 'Bij gelijke punten wint wie de meeste exacte setstanden heeft.' : 'Bij gelijke punten wordt het prijzengeld gedeeld.'}</p>
-    ${st.rows.map(r => `<div class="rowl${r.pid === ME.pid ? ' me' : ''}"><span class="pos">${r.pos}</span><div><span class="who">${ava(r.pid, 34)}<span><span class="nm">${esc(r.name)}${r.pid === ME.pid ? ' (jij)' : ''}</span>${r.fav && r.fav.d ? `<small>als ${esc(r.fav.d)}</small>` : ''}</span></span><small class="hits"><b>${r.wins}</b> van ${gespeeld} goed · <b>${r.exact}</b> exact</small><small>P ${nl(r.w)} · B ${r.b}${r.x ? ` · <b>${r.x > 0 ? '+' : ''}${nl(r.x)} gekregen</b>` : ''}</small><div class="bar" style="width:${r.t / max * 100}%"></div></div><span class="val">${nl(r.t)}${r.prize ? `<small><br>${eur(r.prize)}</small>` : ''}</span></div>`).join('')}
+  const pot = Poule.potential(M, now());
+  const bonusChips = pid => (pot.rows[pid] ? pot.rows[pid].bonus : []).filter(b => b.a && (pid === ME.pid || !b.open)).map(b =>
+    `<span class="chip ${b.kans ? 'ok' : 'out'}" title="${esc(b.q)}">${b.id === 'kampioen' ? '🏆' : b.id === 'meeste180' ? '180' : '?'} ${esc(b.a)} ${b.kans ? '✓' : '✗'}</span>`).join('');
+  $('main').innerHTML = `<div class="cols"><div><h2>Stand</h2><p class="lead">P = partijen, B = bonus. Nog max = wat je nog kunt halen als alles goed gaat; ✓/✗ = bonusgok nog mogelijk of niet${st.rows.some(r => r.x) ? ', gekregen = punten van de beheerder (bijv. bij later instappen)' : ''}. ${c.tiebreak === 'exact' ? 'Bij gelijke punten wint wie de meeste exacte setstanden heeft.' : 'Bij gelijke punten wordt het prijzengeld gedeeld.'}</p>
+    ${st.rows.map(r => `<div class="rowl${r.pid === ME.pid ? ' me' : ''}"><span class="pos">${r.pos}</span><div><span class="who">${ava(r.pid, 34)}<span><span class="nm">${esc(r.name)}${r.pid === ME.pid ? ' (jij)' : ''}</span>${r.fav && r.fav.d ? `<small>als ${esc(r.fav.d)}</small>` : ''}</span></span><small class="hits"><b>${r.wins}</b> van ${gespeeld} goed · <b>${r.exact}</b> exact</small>${pot.rows[r.pid] ? `<small class="pot">nog max <b>+${nl(pot.rows[r.pid].nog)}</b> → ${nl(pot.rows[r.pid].max)} · ${pot.rows[r.pid].race ? '<span class="race in">kan nog winnen</span>' : '<span class="race out">kan niet meer winnen</span>'}</small>` : ''}${bonusChips(r.pid) ? `<span class="chips">${bonusChips(r.pid)}</span>` : ''}<small>P ${nl(r.w)} · B ${r.b}${r.x ? ` · <b>${r.x > 0 ? '+' : ''}${nl(r.x)} gekregen</b>` : ''}</small><div class="bar" style="width:${r.t / max * 100}%"></div></div><span class="val">${nl(r.t)}${r.prize ? `<small><br>${eur(r.prize)}</small>` : ''}</span></div>`).join('')}
     ${trendCard()}
     </div><div><div class="card"><h3>Prijzenpot</h3><p class="note" style="margin-top:0">${st.rows.length} deelnemers × ${eur(c.inleg)} = ${eur(st.pot)}</p>
     <table><tbody>${c.prizes.map((p, i) => `<tr><td>${i + 1}e plaats</td><td class="r">${p}%</td><td class="r">${eur(st.pot * p / 100)}</td></tr>`).join('')}</tbody></table></div>
